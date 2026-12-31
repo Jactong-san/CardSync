@@ -1,0 +1,2558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>CardSync — Namecard to iPhone Contacts</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang HK', 'Microsoft JhengHei', sans-serif;
+      background-color: #f3f4f6;
+      color: #111827;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .ios-card {
+      background: #ffffff;
+      border-radius: 18px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 6px 16px rgba(15, 23, 42, 0.04);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+    }
+    .iphone-frame {
+      background: #0f172a;
+      border-radius: 34px;
+      padding: 10px;
+      box-shadow: 0 20px 40px -12px rgba(15, 23, 42, 0.35);
+    }
+    .iphone-screen {
+      background: #f8fafc;
+      border-radius: 26px;
+      overflow: hidden;
+    }
+    .tab-active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
+    #crop-canvas {
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+  </style>
+</head>
+<body class="min-h-screen pb-16">
+  <!-- Top Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm">
+          <i data-lucide="contact" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 leading-tight">CardSync</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">Scan namecards &amp; sync to iPhone Contacts with custom name display</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-help-modal" type="button" class="px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition flex items-center gap-1.5">
+          <i data-lucide="smartphone" class="w-3.5 h-3.5 text-blue-600"></i>
+          <span>iPhone Guide</span>
+        </button>
+        <button id="btn-export-all-top" type="button" class="px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition flex items-center gap-1.5">
+          <i data-lucide="download" class="w-4 h-4"></i>
+          <span>Sync All (<span id="top-count">0</span>)</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-6xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+    <!-- Left Column: Scanner + Contact Editor -->
+    <div class="lg:col-span-7 space-y-5">
+      <!-- Step 1: Capture / Read Namecard -->
+      <section class="ios-card p-4 sm:p-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-blue-50 text-blue-600 text-xs font-bold flex items-center justify-center">1</span>
+            <h2 class="text-sm sm:text-base font-semibold text-slate-900">Read Namecard</h2>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Two-Sided Card Mode -->
+            <div class="bg-blue-50 border border-blue-200 p-0.5 rounded-xl flex items-center text-xs font-medium">
+              <button id="scan-side-1" type="button" class="px-2.5 py-1 rounded-lg transition tab-active">Side 1</button>
+              <button id="scan-side-2" type="button" class="px-2.5 py-1 rounded-lg transition text-blue-800">Side 2 (Merge)</button>
+            </div>
+
+            <!-- Input Mode Switcher -->
+            <div class="bg-slate-100 p-0.5 rounded-xl flex items-center text-xs font-medium">
+              <button id="tab-photo" type="button" class="px-2.5 py-1 rounded-lg transition tab-active">Photo / Camera</button>
+              <button id="tab-paste" type="button" class="px-2.5 py-1 rounded-lg transition text-slate-600">Paste Text</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="side-mode-hint" class="text-xs text-slate-500 mb-2.5"><strong>Side 1:</strong> Scans and fills contact fields. Switch to <strong>Side 2 (Merge)</strong> for two-sided English/Chinese cards.</p>
+
+        <!-- Photo / Camera Panel -->
+        <div id="panel-photo" class="space-y-3">
+          <div id="drop-zone" class="border-2 border-dashed border-slate-300 hover:border-blue-400 rounded-2xl p-4 sm:p-5 text-center transition bg-slate-50/70">
+            <input id="file-input-camera" type="file" accept="image/*" capture="environment" class="hidden" />
+            <input id="file-input-gallery" type="file" accept="image/*" class="hidden" />
+
+            <!-- Empty Upload State -->
+            <div id="upload-empty-state" class="space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-blue-100 text-blue-600 mx-auto flex items-center justify-center">
+                <i data-lucide="scan-line" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <p class="text-sm font-medium text-slate-800">Snap a namecard or upload an image</p>
+                <p class="text-xs text-slate-500 mt-0.5">Live card frame + auto-trim + shadow removal</p>
+              </div>
+              <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button id="btn-live-camera" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition flex items-center gap-1.5">
+                  <i data-lucide="video" class="w-4 h-4"></i>
+                  <span>Live Scanner</span>
+                </button>
+                <button id="btn-take-photo" type="button" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium rounded-xl transition flex items-center gap-1.5">
+                  <i data-lucide="camera" class="w-4 h-4"></i>
+                  <span>Take Photo</span>
+                </button>
+                <button id="btn-choose-file" type="button" class="px-4 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs sm:text-sm font-medium rounded-xl transition flex items-center gap-1.5">
+                  <i data-lucide="image" class="w-4 h-4"></i>
+                  <span>Choose Image</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Camera Viewfinder with Alignment Guide -->
+            <div id="live-camera-state" class="hidden space-y-3">
+              <div class="relative rounded-xl overflow-hidden bg-slate-950 border border-slate-700">
+                <video id="camera-video" autoplay playsinline muted class="w-full max-h-72 object-cover"></video>
+                <!-- Card Alignment Guide Overlay -->
+                <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+                  <div id="live-guide-box" class="w-full max-w-sm aspect-[1.75/1] border-2 border-blue-400 rounded-xl shadow-[0_0_0_9999px_rgba(15,23,42,0.45)] flex items-end justify-center pb-1.5 transition-colors">
+                    <span id="live-guide-label" class="text-[11px] font-medium text-white bg-slate-900/75 px-2.5 py-0.5 rounded-md">Align card inside frame</span>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center justify-center gap-2">
+                <button id="btn-cancel-camera" type="button" class="px-3.5 py-2 bg-white border border-slate-300 text-slate-700 text-xs font-medium rounded-xl hover:bg-slate-100 transition">Cancel</button>
+                <button id="btn-snap-camera" type="button" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition flex items-center gap-1.5">
+                  <i data-lucide="aperture" class="w-4 h-4"></i>
+                  <span>Snap &amp; Auto-Trim</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Interactive Crop & Scan Document View -->
+            <div id="upload-preview-state" class="hidden space-y-3 text-left">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <i data-lucide="crop" class="w-3.5 h-3.5 text-blue-600"></i>
+                  <span>1. Drag corners to trim empty space</span>
+                </span>
+                <div class="flex items-center gap-1.5">
+                  <button id="btn-auto-crop" type="button" class="px-2.5 py-1 text-[11px] font-medium bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition">Auto-Trim</button>
+                  <button id="btn-rotate-img" type="button" class="px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg transition flex items-center gap-1">
+                    <i data-lucide="rotate-cw" class="w-3 h-3"></i>
+                    <span>Rotate</span>
+                  </button>
+                  <button id="btn-clear-image" type="button" class="px-2 py-1 text-[11px] font-medium bg-white border border-slate-300 hover:bg-rose-50 hover:text-rose-600 text-slate-600 rounded-lg transition" title="Remove image">Remove</button>
+                </div>
+              </div>
+
+              <!-- Cropper Canvas -->
+              <div class="relative rounded-xl overflow-hidden border border-slate-300 bg-slate-900 flex items-center justify-center">
+                <canvas id="crop-canvas" class="max-w-full max-h-64 block cursor-crosshair"></canvas>
+              </div>
+
+              <!-- Shadow Removal Controls -->
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-slate-200">
+                <div class="flex flex-wrap items-center gap-3">
+                  <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                    <input id="toggle-scan-enhance" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+                    <span>Remove Shadow</span>
+                  </label>
+                  <select id="scan-strength" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+                    <option value="natural" selected>Natural Scan (Best for OCR)</option>
+                    <option value="medium">Document Scan</option>
+                    <option value="strong">High Contrast B&amp;W</option>
+                  </select>
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                  <label for="ocr-lang" class="text-xs font-medium text-slate-600">Lang:</label>
+                  <select id="ocr-lang" class="text-xs border border-slate-300 rounded-lg px-2 py-1 bg-white text-slate-700">
+                    <option value="eng+chi_tra+chi_sim">Eng + 繁體 + 简体</option>
+                    <option value="eng+chi_tra">Eng + 繁體中文</option>
+                    <option value="eng+chi_sim">Eng + 简体中文</option>
+                    <option value="eng">English Only</option>
+                    <option value="chi_tra">繁體中文 Only</option>
+                    <option value="chi_sim">简体中文 Only</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Large Enhanced Scan Result Preview -->
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-slate-700">2. Enhanced Scan Preview (sent to OCR)</span>
+                  <button id="btn-run-ocr" type="button" class="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>Read Card</span>
+                  </button>
+                </div>
+                <div class="rounded-xl border border-slate-300 bg-white p-2 flex items-center justify-center max-h-56 overflow-hidden">
+                  <img id="cropped-preview-thumb" src="" alt="Enhanced cropped card" class="max-h-52 w-auto object-contain" />
+                </div>
+              </div>
+
+              <div id="ocr-progress-wrap" class="hidden space-y-1.5 text-left">
+                <div class="flex justify-between text-xs text-slate-600">
+                  <span id="ocr-status-text">Initializing OCR engine...</span>
+                  <span id="ocr-percent-text">0%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                  <div id="ocr-progress-bar" class="h-full bg-blue-600 transition-all duration-200" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <!-- Raw OCR Output Inspector -->
+              <div id="raw-ocr-box" class="hidden space-y-1">
+                <div class="flex items-center justify-between">
+                  <span class="text-[11px] font-semibold text-slate-600">Raw OCR Text (editable — tap Re-Extract if you fix a typo)</span>
+                  <button id="btn-reparse-ocr" type="button" class="text-[11px] font-semibold text-blue-600 hover:underline">Re-Extract</button>
+                </div>
+                <textarea id="ocr-raw-preview" rows="3" class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-700 font-mono"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Paste Text Panel -->
+        <div id="panel-paste" class="hidden space-y-3">
+          <textarea id="raw-text-input" rows="5" placeholder="Paste text from iOS Live Text, WhatsApp, or an email signature..." class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"></textarea>
+          <div class="flex justify-end gap-2">
+            <button id="btn-clear-text" type="button" class="px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">Clear</button>
+            <button id="btn-parse-text" type="button" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition flex items-center gap-1.5">
+              <i data-lucide="wand-2" class="w-4 h-4"></i>
+              <span>Auto-Extract</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 2: Extracted Fields & Name Format -->
+      <section class="ios-card p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-blue-50 text-blue-600 text-xs font-bold flex items-center justify-center">2</span>
+            <h2 class="text-sm sm:text-base font-semibold text-slate-900">Contact Details &amp; Name Format</h2>
+          </div>
+          <button id="btn-reset-form" type="button" class="text-xs font-medium text-slate-500 hover:text-slate-800 transition">Reset Form</button>
+        </div>
+
+        <!-- Core Bilingual Fields -->
+        <div class="p-3.5 rounded-xl bg-blue-50/60 border border-blue-100 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold text-blue-900">Core Namecard Fields</span>
+            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-blue-800 cursor-pointer select-none">
+              <input id="toggle-smart-company" type="checkbox" checked class="rounded border-blue-300 text-blue-600 focus:ring-blue-500" />
+              <span>Smart Shorten Company (e.g. HSBC, MTR)</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="f-name" class="block text-xs font-semibold text-slate-700 mb-1">English Name</label>
+            <input id="f-name" type="text" placeholder="e.g. Alex Chan" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-chinese-name" class="block text-xs font-semibold text-slate-700 mb-1">Chinese Name 中文名</label>
+            <input id="f-chinese-name" type="text" placeholder="e.g. 陳大文" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-company" class="block text-xs font-semibold text-slate-700 mb-1">Company (English)</label>
+            <input id="f-company" type="text" placeholder="e.g. Sample Holdings Limited" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-chinese-company" class="block text-xs font-semibold text-slate-700 mb-1">公司 (Chinese Company)</label>
+            <input id="f-chinese-company" type="text" placeholder="e.g. 示範集團有限公司" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-post" class="block text-xs font-semibold text-slate-700 mb-1">Post / Title (English)</label>
+            <input id="f-post" type="text" placeholder="e.g. Manager" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-chinese-post" class="block text-xs font-semibold text-slate-700 mb-1">職位 (Chinese Post)</label>
+            <input id="f-chinese-post" type="text" placeholder="e.g. 經理" class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          </div>
+          <div id="smart-company-hint" class="hidden flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-blue-200 text-xs text-blue-900">
+            <span id="smart-company-hint-text"></span>
+            <button id="btn-apply-smart-company" type="button" class="shrink-0 px-2 py-0.5 rounded-md bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 transition">Use Short Name</button>
+          </div>
+        </div>
+
+        <!-- iPhone Display Name Builder (6 Category Tick Boxes) -->
+        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+              <i data-lucide="eye" class="w-3.5 h-3.5 text-blue-600"></i>
+              iPhone Contact Name — Tick Categories to Include
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-name" type="checkbox" checked class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>English Name</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-chinese-name" type="checkbox" checked class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>中文名</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-company" type="checkbox" checked class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Company</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-chinese-company" type="checkbox" class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>公司 (Chinese)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-post" type="checkbox" checked class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>Post (Eng)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 cursor-pointer select-none">
+              <input id="chk-chinese-post" type="checkbox" class="cat-check rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              <span>職位 (Chinese)</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <input id="f-display-override" type="text" readonly class="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900" />
+            <button id="btn-copy-name" type="button" class="shrink-0 px-3 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg text-xs font-medium text-slate-700 transition" title="Copy formatted name">
+              <i data-lucide="copy" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500">Saved into the iPhone Contact's Display Name so you see your ticked fields immediately in your contact list &amp; caller ID.</p>
+        </div>
+
+        <!-- Where / Which Group Did We Meet -->
+        <div class="p-3.5 rounded-xl bg-amber-50/60 border border-amber-200/80 space-y-2.5">
+          <label for="f-met-where" class="block text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>Where / Which Group did we meet? 見面場合 / 群組</span>
+          </label>
+          <input id="f-met-where" type="text" placeholder="Tap a group/occasion below or type (e.g. Forum / Event · Lunch)..." class="field-input w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+
+          <!-- Quick-Tap Occasions & Custom Groups -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center gap-1.5" id="met-groups-list">
+              <!-- Populated by JS -->
+            </div>
+            <div class="flex gap-2">
+              <input id="f-new-group" type="text" placeholder="Add your own group (e.g. Rotary 扶輪社, Golf Club)..." class="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <button id="btn-add-group" type="button" class="shrink-0 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg transition">+ Add Group</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Other Contact Details -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="f-phone" class="block text-xs font-medium text-slate-600 mb-1">Mobile / 手提 (iPhone: mobile)</label>
+            <input id="f-phone" type="tel" placeholder="9123 4567" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-office-phone" class="block text-xs font-medium text-slate-600 mb-1">Direct 直線 (iPhone: Direct)</label>
+            <input id="f-office-phone" type="tel" placeholder="2123 4567" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-work-phone" class="block text-xs font-medium text-slate-600 mb-1">Work / Main 總機 (iPhone: work)</label>
+            <input id="f-work-phone" type="tel" placeholder="2123 4500" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-fax" class="block text-xs font-medium text-slate-600 mb-1">Fax 傳真 (iPhone: Fax)</label>
+            <input id="f-fax" type="tel" placeholder="2123 4599" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-email" class="block text-xs font-medium text-slate-600 mb-1">Email</label>
+            <input id="f-email" type="email" placeholder="name@company.com" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div>
+            <label for="f-website" class="block text-xs font-medium text-slate-600 mb-1">Website</label>
+            <input id="f-website" type="url" placeholder="https://company.com" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="f-address" class="block text-xs font-medium text-slate-600 mb-1">Address (English)</label>
+            <input id="f-address" type="text" placeholder="Unit 1201, 123 Sample Road, Central, Hong Kong" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label for="f-chinese-address" class="block text-xs font-medium text-slate-600 mb-1">公司地址 (Chinese Address)</label>
+            <input id="f-chinese-address" type="text" placeholder="香港中環示範道123號1201室" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div class="sm:col-span-2 space-y-1.5">
+            <label for="f-notes" class="block text-xs font-medium text-slate-600">Contact Notes (auto-includes Where / Group Met on export)</label>
+            <input id="f-notes" type="text" placeholder="Optional extra remarks (Office &amp; Fax are saved in their own fields)" class="field-input w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <div id="notes-export-preview" class="hidden text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+              <span class="font-semibold">Exported to iPhone Notes:</span> <span id="notes-export-preview-text"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Primary Action Buttons -->
+        <div class="flex flex-wrap items-center gap-2 pt-2">
+          <button id="btn-sync-single" type="button" class="flex-1 min-w-[170px] px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            <span>Sync This Contact (.vcf)</span>
+          </button>
+          <button id="btn-share-single" type="button" class="px-3.5 py-2.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs sm:text-sm font-medium rounded-xl transition flex items-center justify-center gap-1.5" title="Share .vcf via WhatsApp or AirDrop">
+            <i data-lucide="share" class="w-4 h-4"></i>
+            <span>Share</span>
+          </button>
+          <button id="btn-add-queue" type="button" class="flex-1 min-w-[150px] px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>Save to Batch List</span>
+          </button>
+        </div>
+
+        <!-- iPhone Where-to-Open Helper Banner (shown after .vcf export) -->
+        <div id="vcf-open-guide" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold flex items-center gap-1.5">
+              <i data-lucide="smartphone" class="w-4 h-4 text-emerald-700"></i>
+              Open directly in iPhone Contacts:
+            </span>
+            <button id="btn-dismiss-vcf-guide" type="button" class="text-emerald-700 hover:text-emerald-900 font-medium">Dismiss</button>
+          </div>
+          <ol class="list-decimal pl-4 space-y-1 text-[11px] leading-relaxed">
+            <li>In <strong>Safari</strong>, tap the blue <strong>&darr;</strong> icon in the address bar &rarr; tap <strong>Downloads</strong> &rarr; tap the <code>.vcf</code> file.</li>
+            <li>iPhone will open the <strong>Contacts</strong> card directly—tap <strong>Save / Add All Contacts</strong> (no WhatsApp needed!).</li>
+          </ol>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Live iPhone Preview + Saved Batch Queue -->
+    <div class="lg:col-span-5 space-y-5">
+      <!-- Live iPhone Contact List Preview -->
+      <section class="ios-card p-4 sm:p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+            <i data-lucide="smartphone" class="w-4 h-4 text-blue-600"></i>
+            <span>iPhone Contacts Preview</span>
+          </h2>
+          <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Live View</span>
+        </div>
+
+        <div class="iphone-frame max-w-sm mx-auto">
+          <div class="iphone-screen">
+            <!-- Status Bar -->
+            <div class="px-5 pt-2.5 pb-1 flex items-center justify-between text-[11px] font-semibold text-slate-900 bg-white">
+              <span>9:41</span>
+              <div class="w-16 h-4 bg-slate-900 rounded-full"></div>
+              <div class="flex items-center gap-1">
+                <span>5G</span>
+                <span class="inline-block w-4 h-2.5 border border-slate-800 rounded-sm relative">
+                  <span class="absolute inset-0.5 bg-slate-900 rounded-[1px]"></span>
+                </span>
+              </div>
+            </div>
+
+            <!-- iOS Contacts Header -->
+            <div class="px-4 pt-2 pb-2.5 bg-white border-b border-slate-200">
+              <div class="flex items-center justify-between">
+                <span class="text-xs text-blue-600 font-medium">&lt; Lists</span>
+                <span class="text-xs text-blue-600 font-semibold">+</span>
+              </div>
+              <h3 class="text-xl font-bold text-slate-900 mt-1">Contacts</h3>
+              <div class="mt-2 bg-slate-100 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 flex items-center gap-1.5">
+                <i data-lucide="search" class="w-3.5 h-3.5"></i>
+                <span>Search name, company, group...</span>
+              </div>
+            </div>
+
+            <!-- Contact List Rows -->
+            <div class="bg-white divide-y divide-slate-100 text-sm">
+              <div class="px-4 py-1 bg-slate-50 text-[11px] font-semibold text-slate-500">NEW CARD</div>
+              <!-- Highlighted Live Contact -->
+              <div class="px-4 py-3 bg-blue-50/70 border-l-4 border-blue-600">
+                <div id="preview-list-name" class="font-semibold text-slate-900 text-[13px] leading-snug break-words">
+                  Unnamed Contact
+                </div>
+                <div id="preview-list-sub" class="text-[11px] text-slate-500 mt-0.5 truncate">
+                  No phone or email yet
+                </div>
+                <div id="preview-list-notes" class="hidden text-[10px] text-amber-800 bg-amber-50 rounded-md px-2 py-1 mt-1.5 leading-snug break-words"></div>
+              </div>
+              <!-- Context Neighbor Rows -->
+              <div class="px-4 py-2.5 opacity-60">
+                <div class="font-medium text-slate-800 text-[13px]">Taylor Lee 李小明 | Sample Corp | Director</div>
+              </div>
+            </div>
+
+            <!-- Incoming Call Banner Simulation -->
+            <div class="m-3 p-3 rounded-2xl bg-slate-900 text-white shadow-md">
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">Incoming Call Preview</div>
+              <div id="preview-call-name" class="text-sm font-semibold mt-0.5 leading-snug">Unnamed Contact</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">mobile · iPhone</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Batch Sync Queue -->
+      <section class="ios-card p-4 sm:p-5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center">3</span>
+            <h2 class="text-sm sm:text-base font-semibold text-slate-900">Saved Batch List (<span id="queue-count">0</span>)</h2>
+          </div>
+          <div class="flex items-center gap-2">
+            <button id="btn-export-csv" type="button" class="text-xs font-medium text-slate-600 hover:text-slate-900 px-2 py-1 rounded-lg hover:bg-slate-100 transition">CSV</button>
+            <button id="btn-clear-queue" type="button" class="text-xs font-medium text-rose-600 hover:text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-50 transition">Clear</button>
+          </div>
+        </div>
+
+        <div id="queue-list" class="space-y-2 max-h-80 overflow-y-auto pr-1">
+          <!-- Populated by JS -->
+        </div>
+
+        <button id="btn-export-batch" type="button" class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-xl shadow-sm transition flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+          <i data-lucide="smartphone" class="w-4 h-4"></i>
+          <span>Export All to iPhone (.vcf)</span>
+        </button>
+      </section>
+    </div>
+  </main>
+
+  <!-- iPhone Guide Modal -->
+  <div id="help-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900 flex items-center gap-2">
+          <i data-lucide="smartphone" class="w-5 h-5 text-blue-600"></i>
+          How to Sync to iPhone Contacts
+        </h3>
+        <button id="btn-close-modal" type="button" class="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <ol class="space-y-2.5 text-sm text-slate-700 list-decimal pl-5">
+        <li>Open this app in <strong>Safari on your iPhone</strong> (or AirDrop the downloaded <code>.vcf</code> file from your Mac to your iPhone).</li>
+        <li>Use <strong>Live Scanner</strong> to align the card inside the frame and auto-trim, or upload a photo and drag the crop corners.</li>
+        <li>For two-sided cards (English on one side, Chinese on the other), scan <strong>Side 1</strong>, then switch to <strong>Side 2 (Merge)</strong> and scan the other side.</li>
+        <li>Tap a group/occasion in <strong>Where / Which Group did we meet?</strong> and tap <strong>Sync This Contact (.vcf)</strong>.</li>
+        <li>When Safari downloads the <code>.vcf</code> file, tap it &rarr; tap <strong>Share / Contacts</strong> &rarr; <strong>Add All Contacts</strong>.</li>
+      </ol>
+      <div class="p-3 rounded-xl bg-blue-50 text-xs text-blue-800">
+        <strong>Tip:</strong> Keep <strong>Natural Scan (Best for OCR)</strong> selected—it removes shadows while keeping thin Chinese &amp; English font strokes sharp.
+      </div>
+      <button id="btn-modal-done" type="button" class="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition">Got it</button>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toast-msg">Done</span>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'cardsync_iphone_contacts_v5';
+      const GROUPS_STORAGE_KEY = 'cardsync_meeting_groups_v1';
+
+      const DEFAULT_GROUPS = [
+        'Forum / Event',
+        'Lunch / Dinner',
+        'Office Meeting',
+        'Conference / Seminar',
+        'Networking'
+      ];
+
+      const el = (id) => document.getElementById(id);
+
+      const fields = {
+        name: el('f-name'),
+        chineseName: el('f-chinese-name'),
+        company: el('f-company'),
+        chineseCompany: el('f-chinese-company'),
+        post: el('f-post'),
+        chinesePost: el('f-chinese-post'),
+        metWhere: el('f-met-where'),
+        phone: el('f-phone'),
+        officePhone: el('f-office-phone'),
+        workPhone: el('f-work-phone'),
+        fax: el('f-fax'),
+        email: el('f-email'),
+        website: el('f-website'),
+        address: el('f-address'),
+        chineseAddress: el('f-chinese-address'),
+        notes: el('f-notes')
+      };
+
+      let savedContacts = [];
+      let savedGroups = [];
+      let scanSide = 1; // 1 = replace/fill, 2 = merge missing fields
+      let mediaStream = null;
+      let liveDetectTimer = null;
+      let pendingSmartSuggestion = null;
+      let toastTimer = null;
+
+      const SMART_COMPANY_RULES = [
+        { pattern: /hong\s*kong\s*(?:and|&)?\s*shanghai\s*banking|hsbc|香港上海[滙匯]豐銀行/i, shortEn: 'HSBC', shortCn: '滙豐' },
+        { pattern: /hang\s*seng\s*bank|恒生銀行/i, shortEn: 'Hang Seng', shortCn: '恒生銀行' },
+        { pattern: /bank\s*of\s*china\s*\(?(?:hong\s*kong|hk)\)?|中國銀行\s*\(?香港\)?/i, shortEn: 'BOCHK', shortCn: '中銀香港' },
+        { pattern: /standard\s*chartered\s*bank|渣打銀行/i, shortEn: 'Standard Chartered', shortCn: '渣打銀行' },
+        { pattern: /dbs\s*bank|星展銀行/i, shortEn: 'DBS', shortCn: '星展銀行' },
+        { pattern: /citibank|花旗銀行/i, shortEn: 'Citibank', shortCn: '花旗銀行' },
+        { pattern: /bank\s*of\s*east\s*asia|東亞銀行/i, shortEn: 'BEA', shortCn: '東亞銀行' },
+        { pattern: /j\.?p\.?\s*morgan|jpmorgan\s*chase|摩根大通/i, shortEn: 'J.P. Morgan', shortCn: '摩根大通' },
+        { pattern: /goldman\s*sachs|高盛/i, shortEn: 'Goldman Sachs', shortCn: '高盛' },
+        { pattern: /morgan\s*stanley|摩根士丹利/i, shortEn: 'Morgan Stanley', shortCn: '摩根士丹利' },
+        { pattern: /pricewaterhousecoopers|pwc|羅兵咸永道/i, shortEn: 'PwC', shortCn: '羅兵咸永道' },
+        { pattern: /deloitte|德勤/i, shortEn: 'Deloitte', shortCn: '德勤' },
+        { pattern: /ernst\s*(?:&|and)\s*young|ey|安永/i, shortEn: 'EY', shortCn: '安永' },
+        { pattern: /kpmg|畢馬威/i, shortEn: 'KPMG', shortCn: '畢馬威' },
+        { pattern: /cathay\s*pacific|國泰航空/i, shortEn: 'Cathay Pacific', shortCn: '國泰' },
+        { pattern: /mtr\s*corporation|mass\s*transit\s*railway|香港鐵路/i, shortEn: 'MTR', shortCn: '港鐵' },
+        { pattern: /clp\s*power|china\s*light\s*(?:&|and)\s*power|中華電力/i, shortEn: 'CLP', shortCn: '中電' },
+        { pattern: /hong\s*kong\s*exchanges\s*and\s*clearing|hkex|香港交易所/i, shortEn: 'HKEX', shortCn: '港交所' },
+        { pattern: /hospital\s*authority|醫院管理局/i, shortEn: 'HA', shortCn: '醫管局' },
+        { pattern: /queen\s*mary\s*hospital|瑪麗醫院/i, shortEn: 'QMH', shortCn: '瑪麗醫院' },
+        { pattern: /hong\s*kong\s*baptist\s*university|香港浸會大學/i, shortEn: 'HKBU', shortCn: '浸大' },
+        { pattern: /university\s*of\s*hong\s*kong|香港大學/i, shortEn: 'HKU', shortCn: '港大' },
+        { pattern: /chinese\s*university\s*of\s*hong\s*kong|香港中文大學/i, shortEn: 'CUHK', shortCn: '中大' },
+        { pattern: /hong\s*kong\s*university\s*of\s*science\s*(?:&|and)\s*technology|香港科技大學/i, shortEn: 'HKUST', shortCn: '科大' },
+        { pattern: /hong\s*kong\s*polytechnic\s*university|香港理工大學/i, shortEn: 'PolyU', shortCn: '理大' },
+        { pattern: /city\s*university\s*of\s*hong\s*kong|香港城市大學/i, shortEn: 'CityU', shortCn: '城大' },
+        { pattern: /aia\s*(?:international|company|group)?|友邦保險/i, shortEn: 'AIA', shortCn: '友邦' },
+        { pattern: /prudential|保誠/i, shortEn: 'Prudential', shortCn: '保誠' },
+        { pattern: /manulife|宏利/i, shortEn: 'Manulife', shortCn: '宏利' },
+        { pattern: /sun\s*hung\s*kai\s*properties|新鴻基地產/i, shortEn: 'SHKP', shortCn: '新鴻基' },
+        { pattern: /ck\s*hutchison|長江和記/i, shortEn: 'CK Hutchison', shortCn: '長和' },
+        { pattern: /swire\s*properties|太古地產/i, shortEn: 'Swire', shortCn: '太古' },
+        { pattern: /hong\s*kong\s*ywca|香港基督教女青年會/i, shortEn: 'HK YWCA', shortCn: '女青年會' },
+        { pattern: /yan\s*chai\s*hospital|仁濟醫院/i, shortEn: 'YCH', shortCn: '仁濟' },
+        { pattern: /colliers|高力國際|高力/i, shortEn: 'Colliers', shortCn: '高力' },
+        { pattern: /cbre|世邦魏理仕/i, shortEn: 'CBRE', shortCn: '世邦魏理仕' },
+        { pattern: /jones\s*lang\s*lasalle|\bjll\b|仲量聯行/i, shortEn: 'JLL', shortCn: '仲量聯行' },
+        { pattern: /savills|第一太平戴維斯/i, shortEn: 'Savills', shortCn: '第一太平戴維斯' },
+        { pattern: /knight\s*frank|萊坊/i, shortEn: 'Knight Frank', shortCn: '萊坊' },
+        { pattern: /cushman\s*(?:&|and)?\s*wakefield|戴德梁行/i, shortEn: 'Cushman & Wakefield', shortCn: '戴德梁行' },
+        { pattern: /wheelock\s*properties|會德豐地產/i, shortEn: 'Wheelock Properties', shortCn: '會德豐地產' },
+        { pattern: /wheelock|會德豐/i, shortEn: 'Wheelock', shortCn: '會德豐' },
+        { pattern: /immigration\s*(?:department|headquarters)|\bimmd\b|入境事務處/i, shortEn: 'HK Immigration Department', shortCn: '入境事務處' },
+        { pattern: /hong\s*kong\s*police|警務處/i, shortEn: 'HK Police Force', shortCn: '香港警務處' },
+        { pattern: /customs\s*(?:and|&)\s*excise|香港海關/i, shortEn: 'HK Customs', shortCn: '香港海關' },
+        { pattern: /buildings\s*department|屋宇署/i, shortEn: 'Buildings Department', shortCn: '屋宇署' },
+        { pattern: /lands\s*department|地政總署/i, shortEn: 'Lands Department', shortCn: '地政總署' },
+        { pattern: /weimob|微盟集团|微盟集團|微盟/i, shortEn: 'Weimob', shortCn: '微盟集团' }
+      ];
+
+      function toSmartTitleCase(str) {
+        const keepUpper = new Set(['HSBC', 'HKEX', 'HKBU', 'HKU', 'CUHK', 'HKUST', 'HA', 'QMH', 'YCH', 'ECAFB', 'HKFW', 'YWCA', 'CBRE', 'JLL', 'EY', 'KPMG', 'AIA', 'DBS', 'MTR', 'CLP', 'BOCHK', 'BEA', 'SHKP', 'CK']);
+        const smallWords = new Set(['of', 'and', 'the', 'in', 'on', 'at', 'for', 'to', 'by']);
+        return String(str || '')
+          .trim()
+          .split(/\s+/)
+          .map((word, idx) => {
+            const clean = word.replace(/[^A-Za-z0-9&]/g, '').toUpperCase();
+            if (keepUpper.has(clean)) return word.toUpperCase();
+            if (idx > 0 && smallWords.has(word.toLowerCase())) return word.toLowerCase();
+            return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+          })
+          .join(' ');
+      }
+
+      function shortenCompanyText(co) {
+        let s = String(co || '').trim();
+        if (!s) return '';
+        s = s
+          .replace(/\((?:hong\s*kong|hk)\)/gi, ' ')
+          .replace(/\b(limited|ltd\.?|inc\.?|incorporated|corporation|corp\.?|llc|co\.,?\s*ltd\.?)\b/gi, ' ')
+          .replace(/[,\s]+$/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+        if (s && s === s.toUpperCase()) {
+          s = toSmartTitleCase(s);
+        }
+        return s;
+      }
+
+      function formatEnglishNameClean(rawName) {
+        let s = String(rawName || '').trim();
+        if (!s) return '';
+        // Normalize each word: if all-caps or mostly-caps (e.g. ALEX, CHAN, cHAN), convert to normal Title Case
+        s = s
+          .split(/\s+/)
+          .map((w) => {
+            const letters = w.replace(/[^A-Za-z]/g, '');
+            if (!letters) return w;
+            const upperCount = (letters.match(/[A-Z]/g) || []).length;
+            const isNormalMixed = /^[A-Z][a-z]+(?:-[A-Z][a-z]+)?$/.test(w) || /^(?:Mc|Mac|O')[A-Z][a-z]+$/.test(w);
+            if (!isNormalMixed && (w === w.toUpperCase() || upperCount >= letters.length - 1)) {
+              return w.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join('-');
+            }
+            return w;
+          })
+          .join(' ');
+        // Remove single-letter middle initials like "K. Y." or "K Y" when surrounded by First & Last name
+        const tokens = s.split(/\s+/).filter(Boolean);
+        if (tokens.length >= 3) {
+          const filtered = tokens.filter((t, i) => {
+            if (i === 0 || i === tokens.length - 1) return true;
+            return !/^[A-Za-z]\.?$/.test(t);
+          });
+          if (filtered.length >= 2) s = filtered.join(' ');
+        }
+        return s;
+      }
+
+      function formatEnglishAddressClean(rawAddr) {
+        const s = String(rawAddr || '').trim();
+        if (!s) return '';
+        const keepUpper = new Set(['IFC', 'HK', 'KLN', 'NT', 'CBD', 'MTR', 'G/F', 'M/F', 'UG/F', 'LG/F', 'B/F']);
+        const smallWords = new Set(['of', 'and', 'at', 'in', 'on', 'the']);
+        return s
+          .split(/\s+/)
+          .map((tok, idx) => {
+            if (/^(?:\d+|G|M|UG|LG|B)\/F,?$/i.test(tok)) {
+              return tok.toUpperCase();
+            }
+            if (/^\d+[A-Za-z]{1,2},?$/.test(tok)) {
+              return tok.toUpperCase();
+            }
+            const bare = tok.replace(/[^A-Za-z/]/g, '').toUpperCase();
+            if (keepUpper.has(bare)) return tok.toUpperCase();
+            if (/^[A-Z]{2,}[.,;:]?$/.test(tok)) {
+              const lower = tok.toLowerCase();
+              const bareLower = lower.replace(/[^a-z]/g, '');
+              if (idx > 0 && smallWords.has(bareLower)) return lower;
+              return lower.charAt(0).toUpperCase() + lower.slice(1);
+            }
+            return tok;
+          })
+          .join(' ');
+      }
+
+      function detectSmartCompany(enText, cnText) {
+        const combined = `${enText || ''} ${cnText || ''}`.trim();
+        if (!combined) return null;
+        for (const rule of SMART_COMPANY_RULES) {
+          if (rule.pattern.test(combined)) {
+            return rule;
+          }
+        }
+        return null;
+      }
+
+      function updateSmartCompanyHint() {
+        const hintEl = el('smart-company-hint');
+        const textEl = el('smart-company-hint-text');
+        const en = fields.company.value.trim();
+        const cn = fields.chineseCompany.value.trim();
+        const match = detectSmartCompany(en, cn);
+
+        if (match && ((en && en !== match.shortEn) || (cn && cn !== match.shortCn))) {
+          pendingSmartSuggestion = match;
+          textEl.textContent = `Smart Match: "${match.shortEn}" / "${match.shortCn}"`;
+          hintEl.classList.remove('hidden');
+        } else {
+          pendingSmartSuggestion = null;
+          hintEl.classList.add('hidden');
+        }
+      }
+
+      // Cropper state
+      let sourceImage = null;
+      let cropBox = { x: 0.06, y: 0.14, w: 0.88, h: 0.72 };
+      let activeDrag = null;
+      let dragStart = { mx: 0, my: 0, box: null };
+
+      function showToast(msg) {
+        const toast = el('toast');
+        el('toast-msg').textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+      }
+
+      function loadGroups() {
+        try {
+          const raw = localStorage.getItem(GROUPS_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length) {
+              savedGroups = parsed;
+              return;
+            }
+          }
+        } catch (e) {
+          // ignore
+        }
+        savedGroups = [...DEFAULT_GROUPS];
+      }
+
+      function saveGroups() {
+        try {
+          localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(savedGroups));
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      function renderMeetingGroups() {
+        const container = el('met-groups-list');
+        const currentMet = fields.metWhere.value;
+        container.innerHTML = savedGroups
+          .map((grp, idx) => {
+            const isSelected = currentMet.includes(grp);
+            const cls = isSelected
+              ? 'bg-amber-600 text-white border-amber-600'
+              : 'bg-white text-amber-900 border-amber-200 hover:bg-amber-100';
+            return `
+              <span class="inline-flex items-center rounded-md border text-[11px] font-medium transition ${cls}">
+                <button type="button" data-grp="${escapeHtml(grp)}" class="btn-pick-group px-2 py-0.5 text-left">${escapeHtml(grp)}</button>
+                <button type="button" data-grp-idx="${idx}" class="btn-del-group pr-1.5 pl-0.5 opacity-60 hover:opacity-100" title="Remove group">&times;</button>
+              </span>
+            `;
+          })
+          .join('');
+      }
+
+      function loadQueue() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) savedContacts = parsed;
+          }
+        } catch (e) {
+          savedContacts = [];
+        }
+      }
+
+      function saveQueue() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(savedContacts));
+        } catch (e) {
+          // Ignore storage quota errors
+        }
+      }
+
+      const CAT_PREFS_KEY = 'cardsync_category_ticks_v1';
+
+      function getSelectedCategories() {
+        return {
+          name: el('chk-name') ? el('chk-name').checked : true,
+          chineseName: el('chk-chinese-name') ? el('chk-chinese-name').checked : true,
+          company: el('chk-company') ? el('chk-company').checked : true,
+          chineseCompany: el('chk-chinese-company') ? el('chk-chinese-company').checked : false,
+          post: el('chk-post') ? el('chk-post').checked : true,
+          chinesePost: el('chk-chinese-post') ? el('chk-chinese-post').checked : false
+        };
+      }
+
+      function saveSelectedCategories() {
+        try {
+          localStorage.setItem(CAT_PREFS_KEY, JSON.stringify(getSelectedCategories()));
+        } catch (e) {}
+      }
+
+      function loadSelectedCategories() {
+        try {
+          const raw = localStorage.getItem(CAT_PREFS_KEY);
+          if (!raw) return;
+          const c = JSON.parse(raw);
+          if (typeof c.name === 'boolean') el('chk-name').checked = c.name;
+          if (typeof c.chineseName === 'boolean') el('chk-chinese-name').checked = c.chineseName;
+          if (typeof c.company === 'boolean') el('chk-company').checked = c.company;
+          if (typeof c.chineseCompany === 'boolean') el('chk-chinese-company').checked = c.chineseCompany;
+          if (typeof c.post === 'boolean') el('chk-post').checked = c.post;
+          if (typeof c.chinesePost === 'boolean') el('chk-chinese-post').checked = c.chinesePost;
+        } catch (e) {}
+      }
+
+      function buildCompositeName(data, catsOverride) {
+        const cats = catsOverride || getSelectedCategories();
+        const nameGroup = [
+          cats.name ? (data.name || '').trim() : '',
+          cats.chineseName ? (data.chineseName || '').trim() : ''
+        ].filter(Boolean).join(' ');
+
+        const companyGroup = [
+          cats.company ? (data.company || '').trim() : '',
+          cats.chineseCompany ? (data.chineseCompany || '').trim() : ''
+        ].filter(Boolean).join(' ');
+
+        const postGroup = [
+          cats.post ? (data.post || '').trim() : '',
+          cats.chinesePost ? (data.chinesePost || '').trim() : ''
+        ].filter(Boolean).join(' ');
+
+        return [nameGroup, companyGroup, postGroup].filter(Boolean).join(' | ') || 'Unnamed Contact';
+      }
+
+      function getCurrentFormData() {
+        return {
+          name: fields.name.value.trim(),
+          chineseName: fields.chineseName.value.trim(),
+          company: fields.company.value.trim(),
+          chineseCompany: fields.chineseCompany.value.trim(),
+          post: fields.post.value.trim(),
+          chinesePost: fields.chinesePost.value.trim(),
+          metWhere: fields.metWhere.value.trim(),
+          phone: fields.phone.value.trim(),
+          officePhone: fields.officePhone.value.trim(),
+          workPhone: fields.workPhone.value.trim(),
+          fax: fields.fax.value.trim(),
+          email: fields.email.value.trim(),
+          website: fields.website.value.trim(),
+          address: fields.address.value.trim(),
+          chineseAddress: fields.chineseAddress.value.trim(),
+          notes: fields.notes.value.trim(),
+          cats: getSelectedCategories()
+        };
+      }
+
+      function setFormData(data) {
+        fields.name.value = data.name || '';
+        fields.chineseName.value = data.chineseName || '';
+        fields.company.value = data.company || '';
+        fields.chineseCompany.value = data.chineseCompany || '';
+        fields.post.value = data.post || '';
+        fields.chinesePost.value = data.chinesePost || '';
+        fields.metWhere.value = data.metWhere || '';
+        fields.phone.value = data.phone || '';
+        fields.officePhone.value = data.officePhone || '';
+        fields.workPhone.value = data.workPhone || '';
+        fields.fax.value = data.fax || '';
+        fields.email.value = data.email || '';
+        fields.website.value = data.website || '';
+        fields.address.value = data.address || '';
+        fields.chineseAddress.value = data.chineseAddress || '';
+        fields.notes.value = data.notes || '';
+        renderMeetingGroups();
+        updateSmartCompanyHint();
+        updateLivePreview();
+      }
+
+      function applyParsedData(parsed) {
+        if (scanSide === 2) {
+          // Merge Side 2 into existing Side 1 fields without overwriting populated fields
+          const cur = getCurrentFormData();
+          const merged = {
+            ...cur,
+            name: cur.name || parsed.name,
+            chineseName: cur.chineseName || parsed.chineseName,
+            company: cur.company || parsed.company,
+            chineseCompany: cur.chineseCompany || parsed.chineseCompany,
+            post: cur.post || parsed.post,
+            chinesePost: cur.chinesePost || parsed.chinesePost,
+            phone: cur.phone || parsed.phone,
+            officePhone: cur.officePhone || parsed.officePhone,
+            workPhone: cur.workPhone || parsed.workPhone,
+            fax: cur.fax || parsed.fax,
+            email: cur.email || parsed.email,
+            website: cur.website || parsed.website,
+            address: cur.address && parsed.address && !cur.address.includes(parsed.address)
+              ? `${cur.address} / ${parsed.address}`
+              : (cur.address || parsed.address),
+            chineseAddress: cur.chineseAddress && parsed.chineseAddress && !cur.chineseAddress.includes(parsed.chineseAddress)
+              ? `${cur.chineseAddress} / ${parsed.chineseAddress}`
+              : (cur.chineseAddress || parsed.chineseAddress),
+            notes: cur.notes && parsed.notes && !cur.notes.includes(parsed.notes)
+              ? `${cur.notes} | ${parsed.notes}`
+              : (cur.notes || parsed.notes)
+          };
+          setFormData(merged);
+          showToast('Side 2 merged into contact!');
+        } else {
+          const existingMet = fields.metWhere.value.trim();
+          setFormData({ ...parsed, metWhere: existingMet });
+          showToast('Side 1 scanned! Switch to Side 2 if card is two-sided.');
+        }
+      }
+
+      function updateLivePreview() {
+        const data = getCurrentFormData();
+        const displayName = buildCompositeName(data, data.cats);
+        el('f-display-override').value = displayName;
+        el('preview-list-name').textContent = displayName;
+        el('preview-call-name').textContent = displayName;
+
+        const subParts = [data.phone || data.officePhone, data.email].filter(Boolean);
+        el('preview-list-sub').textContent = subParts.length ? subParts.join(' · ') : 'No phone or email yet';
+
+        const noteExportParts = [];
+        if (data.metWhere) noteExportParts.push(`Met: ${data.metWhere}`);
+        if (data.notes) noteExportParts.push(data.notes);
+        const combinedNotes = noteExportParts.join(' · ');
+
+        const previewNotesEl = el('preview-list-notes');
+        if (combinedNotes) {
+          previewNotesEl.textContent = combinedNotes;
+          previewNotesEl.classList.remove('hidden');
+        } else {
+          previewNotesEl.classList.add('hidden');
+        }
+
+        const exportPreviewWrap = el('notes-export-preview');
+        const exportPreviewText = el('notes-export-preview-text');
+        if (exportPreviewWrap && exportPreviewText) {
+          if (combinedNotes) {
+            exportPreviewText.textContent = combinedNotes;
+            exportPreviewWrap.classList.remove('hidden');
+          } else {
+            exportPreviewWrap.classList.add('hidden');
+          }
+        }
+      }
+
+      // === Improved Row/Column Projection Auto-Trim ===
+      function autoDetectCardBox(img) {
+        try {
+          const sw = 180;
+          const sh = Math.max(60, Math.round((img.height / img.width) * sw));
+          const c = document.createElement('canvas');
+          c.width = sw;
+          c.height = sh;
+          const ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, sw, sh);
+          const d = ctx.getImageData(0, 0, sw, sh).data;
+
+          // Compute outer 4% border luminance samples
+          const borderSamples = [];
+          const lum = new Float32Array(sw * sh);
+          const sat = new Float32Array(sw * sh);
+
+          for (let y = 0; y < sh; y++) {
+            for (let x = 0; x < sw; x++) {
+              const i = (y * sw + x) * 4;
+              const r = d[i], g = d[i + 1], b = d[i + 2];
+              const l = 0.299 * r + 0.587 * g + 0.114 * b;
+              const maxC = Math.max(r, g, b);
+              const minC = Math.min(r, g, b);
+              lum[y * sw + x] = l;
+              sat[y * sw + x] = maxC > 0 ? (maxC - minC) / maxC : 0;
+
+              if (x < sw * 0.04 || x > sw * 0.96 || y < sh * 0.04 || y > sh * 0.96) {
+                borderSamples.push(l);
+              }
+            }
+          }
+
+          borderSamples.sort((a, b) => a - b);
+          const borderMedian = borderSamples[Math.floor(borderSamples.length * 0.5)] || 120;
+          const brightThresh = Math.min(220, Math.max(110, borderMedian + 16));
+
+          // Row & column projection of bright low-saturation paper pixels
+          const rowScore = new Float32Array(sh);
+          const colScore = new Float32Array(sw);
+
+          for (let y = 0; y < sh; y++) {
+            let count = 0;
+            for (let x = 0; x < sw; x++) {
+              const idx = y * sw + x;
+              if (lum[idx] > brightThresh && sat[idx] < 0.28) count++;
+            }
+            rowScore[y] = count / sw;
+          }
+
+          for (let x = 0; x < sw; x++) {
+            let count = 0;
+            for (let y = 0; y < sh; y++) {
+              const idx = y * sw + x;
+              if (lum[idx] > brightThresh && sat[idx] < 0.28) count++;
+            }
+            colScore[x] = count / sh;
+          }
+
+          // Find longest contiguous run in rowScore >= 0.25 and colScore >= 0.20
+          const findBestSpan = (arr, minVal) => {
+            let bestStart = 0, bestEnd = arr.length - 1, bestLen = 0;
+            let curStart = -1;
+            for (let i = 0; i < arr.length; i++) {
+              if (arr[i] >= minVal) {
+                if (curStart === -1) curStart = i;
+              } else if (curStart !== -1) {
+                if (i - curStart > bestLen) {
+                  bestLen = i - curStart;
+                  bestStart = curStart;
+                  bestEnd = i - 1;
+                }
+                curStart = -1;
+              }
+            }
+            if (curStart !== -1 && arr.length - curStart > bestLen) {
+              bestLen = arr.length - curStart;
+              bestStart = curStart;
+              bestEnd = arr.length - 1;
+            }
+            return { start: bestStart, end: bestEnd, len: bestLen };
+          };
+
+          const ry = findBestSpan(rowScore, 0.25);
+          const cx = findBestSpan(colScore, 0.18);
+
+          if (ry.len > sh * 0.18 && cx.len > sw * 0.22) {
+            const pad = 0.012;
+            cropBox = {
+              x: Math.max(0, cx.start / sw - pad),
+              y: Math.max(0, ry.start / sh - pad),
+              w: Math.min(1, cx.len / sw + pad * 2),
+              h: Math.min(1, ry.len / sh + pad * 2)
+            };
+            cropBox.w = Math.min(1 - cropBox.x, cropBox.w);
+            cropBox.h = Math.min(1 - cropBox.y, cropBox.h);
+            return;
+          }
+        } catch (e) {
+          // Fallback
+        }
+        cropBox = { x: 0.05, y: 0.12, w: 0.9, h: 0.76 };
+      }
+
+      function drawCropper() {
+        const canvas = el('crop-canvas');
+        if (!sourceImage || !canvas) return;
+        const maxDisplayW = 580;
+        const scale = Math.min(1, maxDisplayW / sourceImage.width);
+        const w = Math.round(sourceImage.width * scale);
+        const h = Math.round(sourceImage.height * scale);
+        canvas.width = w;
+        canvas.height = h;
+
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(sourceImage, 0, 0, w, h);
+
+        const bx = cropBox.x * w;
+        const by = cropBox.y * h;
+        const bw = cropBox.w * w;
+        const bh = cropBox.h * h;
+
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+        ctx.fillRect(0, 0, w, by);
+        ctx.fillRect(0, by + bh, w, h - (by + bh));
+        ctx.fillRect(0, by, bx, bh);
+        ctx.fillRect(bx + bw, by, w - (bx + bw), bh);
+
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        const handleRadius = 8;
+        const corners = [
+          [bx, by],
+          [bx + bw, by],
+          [bx, by + bh],
+          [bx + bw, by + bh]
+        ];
+        for (const [cx, cy] of corners) {
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(cx, cy, handleRadius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#2563eb';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+      }
+
+      // === Per-Pixel Separable Dilation Shadow Removal ===
+      function removeShadowsPerPixel(gray, w, h, strength) {
+        const radius = 22;
+        const tempMax = new Float32Array(w * h);
+        const bgMax = new Float32Array(w * h);
+
+        for (let y = 0; y < h; y++) {
+          const rowOff = y * w;
+          for (let x = 0; x < w; x++) {
+            const x0 = Math.max(0, x - radius);
+            const x1 = Math.min(w - 1, x + radius);
+            let m = 0;
+            for (let k = x0; k <= x1; k++) {
+              const v = gray[rowOff + k];
+              if (v > m) m = v;
+            }
+            tempMax[rowOff + x] = m;
+          }
+        }
+
+        for (let y = 0; y < h; y++) {
+          const y0 = Math.max(0, y - radius);
+          const y1 = Math.min(h - 1, y + radius);
+          for (let x = 0; x < w; x++) {
+            let m = 0;
+            for (let k = y0; k <= y1; k++) {
+              const v = tempMax[k * w + x];
+              if (v > m) m = v;
+            }
+            bgMax[y * w + x] = m;
+          }
+        }
+
+        // Natural Scan preserves smooth anti-aliased strokes for Tesseract LSTM!
+        const lowCut = strength === 'strong' ? 0.68 : strength === 'medium' ? 0.52 : 0.28;
+        const highCut = strength === 'strong' ? 0.82 : strength === 'medium' ? 0.84 : 0.91;
+        const span = Math.max(0.05, highCut - lowCut);
+
+        const out = new Uint8ClampedArray(w * h);
+        for (let i = 0; i < w * h; i++) {
+          const paper = Math.max(60, bgMax[i]);
+          const ratio = gray[i] / paper;
+          if (ratio >= highCut) {
+            out[i] = 255;
+          } else if (ratio <= lowCut) {
+            out[i] = 0;
+          } else {
+            out[i] = Math.round(((ratio - lowCut) / span) * 255);
+          }
+        }
+        return out;
+      }
+
+      function generateCroppedScanDataUrl() {
+        if (!sourceImage) return '';
+        const sx = Math.max(0, Math.round(cropBox.x * sourceImage.width));
+        const sy = Math.max(0, Math.round(cropBox.y * sourceImage.height));
+        const sw = Math.max(20, Math.round(cropBox.w * sourceImage.width));
+        const sh = Math.max(20, Math.round(cropBox.h * sourceImage.height));
+
+        const targetW = Math.min(1800, Math.max(1200, sw * 2));
+        const targetH = Math.round((sh / sw) * targetW);
+        const pad = 28;
+
+        const work = document.createElement('canvas');
+        work.width = targetW;
+        work.height = targetH;
+        const wCtx = work.getContext('2d');
+        wCtx.imageSmoothingEnabled = true;
+        wCtx.imageSmoothingQuality = 'high';
+        wCtx.drawImage(sourceImage, sx, sy, sw, sh, 0, 0, targetW, targetH);
+
+        if (el('toggle-scan-enhance').checked) {
+          const imgData = wCtx.getImageData(0, 0, targetW, targetH);
+          const d = imgData.data;
+          const gray = new Float32Array(targetW * targetH);
+          for (let i = 0; i < targetW * targetH; i++) {
+            const idx = i * 4;
+            gray[i] = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+          }
+
+          // Mild edge-preserving 3x3 denoise: smooths embossed/textured paper grain while preserving dark text strokes
+          const denoised = new Float32Array(targetW * targetH);
+          for (let y = 0; y < targetH; y++) {
+            for (let x = 0; x < targetW; x++) {
+              const i = y * targetW + x;
+              if (x === 0 || y === 0 || x === targetW - 1 || y === targetH - 1) {
+                denoised[i] = gray[i];
+              } else {
+                const c = gray[i];
+                const avg = (gray[i - 1] + gray[i + 1] + gray[i - targetW] + gray[i + targetW]) * 0.25;
+                // Only smooth small pixel variations (paper texture); keep high-contrast ink edges crisp
+                if (Math.abs(c - avg) < 28) {
+                  denoised[i] = c * 0.4 + avg * 0.6;
+                } else {
+                  denoised[i] = c;
+                }
+              }
+            }
+          }
+
+          const strength = el('scan-strength').value;
+          const clean = removeShadowsPerPixel(denoised, targetW, targetH, strength);
+
+          for (let i = 0; i < targetW * targetH; i++) {
+            const idx = i * 4;
+            d[idx] = d[idx + 1] = d[idx + 2] = clean[i];
+            d[idx + 3] = 255;
+          }
+          wCtx.putImageData(imgData, 0, 0);
+        }
+
+        const finalCanvas = document.createElement('canvas');
+        finalCanvas.width = targetW + pad * 2;
+        finalCanvas.height = targetH + pad * 2;
+        const fCtx = finalCanvas.getContext('2d');
+        fCtx.fillStyle = '#ffffff';
+        fCtx.fillRect(0, 0, finalCanvas.width, finalCanvas.height);
+        fCtx.drawImage(work, pad, pad);
+
+        const dataUrl = finalCanvas.toDataURL('image/png');
+        el('cropped-preview-thumb').src = dataUrl;
+        return dataUrl;
+      }
+
+      function rotateSourceImage90() {
+        if (!sourceImage) return;
+        const c = document.createElement('canvas');
+        c.width = sourceImage.height;
+        c.height = sourceImage.width;
+        const ctx = c.getContext('2d');
+        ctx.translate(c.width / 2, c.height / 2);
+        ctx.rotate(Math.PI / 2);
+        ctx.drawImage(sourceImage, -sourceImage.width / 2, -sourceImage.height / 2);
+
+        const rotated = new Image();
+        rotated.onload = () => {
+          sourceImage = rotated;
+          autoDetectCardBox(sourceImage);
+          drawCropper();
+          generateCroppedScanDataUrl();
+        };
+        rotated.src = c.toDataURL('image/png');
+      }
+
+      // === Clean OCR Text & Bilingual Namecard Parser ===
+      function cleanOcrLine(line) {
+        return line
+          .replace(/([\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])/g, '$1')
+          .replace(/\s+([,.:;])/g, '$1')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+      }
+
+      function parseNamecardText(rawText) {
+        const rawLines = rawText.split(/\r?\n/);
+        const lines = [];
+        for (const rl of rawLines) {
+          // Split on 2+ spaces, tabs, OR right before phone/wechat labels
+          const withBreaks = rl.replace(/\s+(?=(?:Direct|Dlrect|Main|Tel|Mobile|Fax|F[ae]x|WeChat|D:|T:|M:|F:|直線|總機|電話|手提|傳真|直线|总机|电话|手机|传真|微信)\b|[DFTM][:.\s]*\(?\+?\d{3,})/gi, '  ');
+          const cols = withBreaks.split(/\s{2,}|\t+/);
+          for (const col of cols) {
+            const cleaned = cleanOcrLine(col);
+            if (cleaned.length > 0) lines.push(cleaned);
+          }
+        }
+
+        const result = {
+          name: '',
+          chineseName: '',
+          company: '',
+          chineseCompany: '',
+          post: '',
+          chinesePost: '',
+          phone: '',
+          officePhone: '',
+          workPhone: '',
+          fax: '',
+          email: '',
+          website: '',
+          address: '',
+          chineseAddress: '',
+          notes: ''
+        };
+
+        const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
+        const urlRegex = /(https?:\/\/[^\s]+|(?:www\.)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i;
+        // Matches both 11-digit Mainland China numbers (e.g. (86)138 0013 8000) and 8-digit HK numbers (e.g. +852 9123 4567)
+        const phoneRegex = /(?:\(?\+?\d{2,4}\)?[\s.-]?)?(?:1[3-9]\d[\s.-]?\d{4}[\s.-]?\d{4}|\d{4}[\s.-]?\d{4})/g;
+        const wechatRegex = /(?:wechat|weixin|wx|微信)\s*[:：\s]+([a-zA-Z0-9_-]{4,28})/i;
+        const cjkNameRegex = /[\u4e00-\u9fff]{2,4}/;
+
+        const titleEngRegex = /\b(ceo|cto|cfo|coo|cio|cmo|svp|avp|vp|senior\s*vice\s*president|vice\s*president|executive\s*director|managing\s*director|associate\s*director|account\s*director|director|assistant\s*general\s*manager|general\s*manager|senior\s*manager|relationship\s*manager|manager|head|lead|co-?founder|founder|managing\s*partner|partner|consultant|engineer|architect|specialist|executive|group\s*president|president|vice\s*chairman|chairman|officer|counsel|solicitor|barrister|doctor|dr\.|professor|prof\.|associate|analyst|secretary)\b/i;
+        const titleCnKeyword = /(執行董事|常務董事|董事總經理|行政總裁|副總裁|高級副總裁|助理副總裁|總經理|副總經理|總監|高級經理|客戶經理|經理|董事|主席|副主席|秘書長|秘書|總裁|合夥人|顧問|工程師|主任|醫生|教授|聯合創辦人|創辦人|理事|委員|校董|校長|院長|會計師|律師|联合创始人|创始人|执行董事|常务董事|董事总经理|行政总裁|副总裁|高级副总裁|助理副总裁|总经理|副总经理|总监|高级经理|客户经理|经理|董事长|副董事长|秘书长|秘书|总裁|合伙人|顾问|工程师|医生|委员|校长|院长|会计师|律师)/;
+        const companyEngRegex = /\b(ltd|limited|inc|corp|corporation|llc|holdings|group|bank|banking|studio|labs|clinic|partners|associates|company|co\.|solutions|technologies|tech|authority|department|bureau|immigration|hospital|university|school|association|federation|committee|foundation|properties|property|airways|wheelock|colliers|cbre|jll|savills|knight\s*frank|cushman|mckinsey|accenture|deloitte|kpmg|pwc|weimob)\b/i;
+        const companyCnRegex = /([\u4e00-\u9fff]{2,}(?:有限公司|集團|集团|銀行|银行|公司|醫院|医院|診所|诊所|中心|工作室|管理局|大學|大学|學院|学院|協會|协会|聯會|联会|委員會|委员会|基金會|基金会|地產|地产|航空|科技|控股|事務處|事务处|處|署|局))/;
+        const addressRegex = /\b(suite|suit|su[il]te|room|rm|no\.\s*\d+|level\s*\d+|lvl\s*\d+|floor|fl|flat|unit|tower|headquarters|plaza|centre|center|building|bldg|road|rd|street|st|avenue|ave|district|central|kowloon|hong\s*kong|wan\s*chai|wanchai|tsim\s*sha\s*tsui|causeway\s*bay|admiralty|quarry\s*bay|sheung\s*wan|tseung\s*kwan\s*o|new\s*territories|shanghai|beijing|shenzhen|guangzhou|hangzhou|china|harbour|pedder|gloucester|hennessy|connaught|nathan|canton|des\s*voeux|pacific\s*place|ifc|science\s*park|\d+\/f)\b|室|樓|楼|座|大廈|大厦|行政大樓|行政大楼|總部|总部|廣場|广场|道|街|路|號|号|區|区|市|省|將軍澳|香港|九龍|新界|上海|北京|深圳|廣州|广州/i;
+        const nonPersonEngRegex = /\b(limited|ltd|inc|corp|corporation|bank|banking|group|holdings|properties|property|wheelock|weimob|stock\s*code|real\s*estate|commercial|wealth\s*management|global\s*markets|insurance|representative|reg\.?\s*no|hkma|hong\s*kong|kowloon|wanchai|wan\s*chai|central|shanghai|beijing|shenzhen|china|district|plaza|building|headquarters|level|road|street|floor|suite|tel|fax|direct|main|mobile|wechat|email|e-mail|www|http|combi)\b/i;
+
+        const remainingLines = [];
+        const addressEnParts = [];
+        const addressCnParts = [];
+        const extraNotes = [];
+        let hasExplicitDirect = false;
+
+        // Pass 1: Extract Email, Website, WeChat, Phone, Direct, Main, Fax — and KEEP leftover text
+        for (const line of lines) {
+          let rest = line;
+
+          // Ignore Stock Code lines (e.g. "Stock Code 0000.HK", "股票代码 0000.HK")
+          if (/stock\s*code|股票代码|股票代碼|股份代號/i.test(rest)) {
+            continue;
+          }
+
+          // Fix OCR spaces inside email addresses (e.g. "alex.t.chan@example.com")
+          rest = rest
+            .replace(/([a-zA-Z0-9._%+-])\.\s+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1.$2')
+            .replace(/\s*@\s*/g, '@');
+
+          const emailMatch = rest.match(emailRegex);
+          if (emailMatch && !result.email) {
+            result.email = emailMatch[0];
+            rest = rest.replace(emailMatch[0], ' ');
+          }
+
+          const wxMatch = rest.match(wechatRegex);
+          if (wxMatch) {
+            const wxId = wxMatch[1].trim();
+            if (wxId && !extraNotes.some((n) => n.includes(wxId))) {
+              extraNotes.push(`WeChat: ${wxId}`);
+            }
+            rest = rest.replace(wxMatch[0], ' ');
+          }
+
+          const urlMatch = rest.match(urlRegex);
+          if (urlMatch && !result.website && !rest.includes('@')) {
+            let url = urlMatch[0];
+            if (!url.startsWith('http')) url = 'https://' + url;
+            result.website = url;
+            rest = rest.replace(urlMatch[0], ' ');
+          }
+
+          const phones = rest.match(phoneRegex);
+          if (phones && phones.length > 0) {
+            for (const p of phones) {
+              const rawCleaned = p.replace(/\s+/g, ' ').trim();
+              const digitsOnly = rawCleaned.replace(/\D/g, '');
+              if (digitsOnly.length >= 8) {
+                const isMobile = /mobile|mob\b|\bm[:.\s]|cell|hp|handphone|手提|手機|手机|流動|移动/i.test(rest);
+                const isFax = /fax|f[ae]x|facsimile|\bf\b|傳真|传真|(?:^|\s)f[:.\s-]*(?=\(?\+?\d)/i.test(rest);
+                const isDirect = /d[il]rect|\bd\b|直線|直线|(?:^|\s)d[:.\s-]*(?=\(?\+?\d)/i.test(rest);
+                const isMain = /main|general|switchboard|總機|总机/i.test(rest);
+                const isTel = /tel|office|\bt\b|電話|电话|(?:^|\s)t[:.\s-]*(?=\(?\+?\d)/i.test(rest);
+
+                // Detect Mainland China 11-digit mobile (+86 1xx xxxx xxxx)
+                let cleaned = rawCleaned;
+                let isCnMobile = false;
+                if (/^861[3-9]\d{9}$/.test(digitsOnly)) {
+                  const m = digitsOnly.slice(2);
+                  cleaned = `+86 ${m.slice(0, 3)} ${m.slice(3, 7)} ${m.slice(7)}`;
+                  isCnMobile = true;
+                } else if (/^1[3-9]\d{9}$/.test(digitsOnly)) {
+                  cleaned = `+86 ${digitsOnly.slice(0, 3)} ${digitsOnly.slice(3, 7)} ${digitsOnly.slice(7)}`;
+                  isCnMobile = true;
+                }
+
+                // Strip +852 (and common OCR misread +862) when 11+ digits for HK numbers
+                const hkLocal = !isCnMobile && /^8[56]2/.test(digitsOnly) && digitsOnly.length >= 11
+                  ? digitsOnly.slice(3, 11)
+                  : (!isCnMobile ? digitsOnly : '');
+                if (!isCnMobile && hkLocal.length === 8) {
+                  cleaned = `${hkLocal.slice(0, 4)} ${hkLocal.slice(4)}`;
+                }
+
+                const firstDigit = hkLocal.length === 8 ? hkLocal[0] : '';
+                const looksHkMobile = ['5', '6', '9'].includes(firstDigit);
+                const looksHkLandline = ['2', '3'].includes(firstDigit);
+
+                if (isFax) {
+                  if (!result.fax) result.fax = cleaned;
+                } else if (isMobile || isCnMobile) {
+                  if (!result.phone) result.phone = cleaned;
+                } else if (isDirect) {
+                  if (result.officePhone && !hasExplicitDirect && !result.workPhone) {
+                    result.workPhone = result.officePhone;
+                  }
+                  result.officePhone = cleaned;
+                  hasExplicitDirect = true;
+                } else if (isMain || isTel) {
+                  if (looksHkMobile && !result.phone) {
+                    result.phone = cleaned;
+                  } else if (!result.workPhone) {
+                    result.workPhone = cleaned;
+                  } else if (!result.officePhone && !hasExplicitDirect) {
+                    result.officePhone = cleaned;
+                  }
+                } else if (looksHkMobile) {
+                  if (!result.phone) result.phone = cleaned;
+                  else if (!result.officePhone) result.officePhone = cleaned;
+                } else if (looksHkLandline) {
+                  if (!result.officePhone) result.officePhone = cleaned;
+                  else if (!result.workPhone) result.workPhone = cleaned;
+                  else if (!result.fax) result.fax = cleaned;
+                } else if (!result.officePhone) {
+                  result.officePhone = cleaned;
+                }
+                rest = rest.replace(p, ' ');
+              }
+            }
+          }
+
+          rest = rest
+            .replace(/\b(d[il]rect|main|general|mobile|mob|cell|tel|office|fax|wechat|weixin|e-?mail|web|website)\b/gi, ' ')
+            .replace(/(直線|總機|手提|手機|電話|傳真|郵件|電郵|網址|直线|总机|手机|电话|传真|邮箱|电邮|微信|网址)/g, ' ')
+            .replace(/[\/:：|]+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+          if (rest.length >= 2) {
+            remainingLines.push(cleanOcrLine(rest));
+          }
+        }
+
+        const emailTokens = result.email
+          ? result.email.split('@')[0].toLowerCase().split(/[._-]+/).filter((t) => t.length >= 3)
+          : [];
+
+        const nameCandidates = [];
+        let prevWasAddress = false;
+
+        const deptRegex = /\b(facility\s*management|facilities\s*management|property\s*management|project\s*management|asset\s*management|wealth\s*management|risk\s*management|commercial\s*real\s*estate|commercial\s*banking|corporate\s*banking|investment\s*banking|private\s*banking|retail\s*banking|global\s*markets|capital\s*markets|real\s*estate|human\s*resources|corporate\s*communications|business\s*development|customer\s*service|information\s*technology|supply\s*chain|management|operations|administration|engineering|marketing|finance|accounting|treasury|audit|legal|compliance|procurement|logistics|leasing|planning|strategy|advisory|research|hospitality|services|department|division|section|unit|team|cluster)\b/i;
+        const deptCnRegex = /(設施管理|物業管理|項目管理|資產管理|財富管理|風險管理|企業銀行|商業銀行|投資銀行|私人銀行|零售銀行|環球市場|資本市場|人力資源|市場推廣|業務發展|企業傳訊|客戶服務|資訊科技|供應鏈|營運|行政|工程|財務|會計|審計|法律|合規|採購|物流|租務|策劃|服務|管理|设施管理|物业管理|项目管理|资产管理|财富管理|风险管理|企业银行|商业银行|投资银行|私人银行|零售银行|环球市场|资本市场|人力资源|市场推广|业务发展|企业传讯|客户服务|信息科技|资讯科技|供应链|运营|财务|会计|审计|合规|采购|租赁|策划|服务|[\u4e00-\u9fff]{2,}(?:部|處|处|科|組|组))/;
+        const regNoiseRegex = /\b(reg\.?\s*no\.?|hkma|insurance\s*technical\s*representative|licensed|licence|license)\b/i;
+        const credSuffixRegex = /\b(cfa|cpa|cesga|cfp|frics|mrics|fcca|aca|llb|llm|mba|phd|jp|bbs|sbs|gbs|mh)\b/gi;
+        let prevWasPost = false;
+        let prevWasCnPost = false;
+
+        // Pass 2: Extract Company, Post, English/Chinese Address, and Names (including same-line Name + Post!)
+        for (const line of remainingLines) {
+          let lineUsed = false;
+
+          if (regNoiseRegex.test(line) || /^www\s+/i.test(line)) {
+            prevWasPost = false;
+            prevWasAddress = false;
+            continue;
+          }
+
+          // Strip "The Government of the Hong Kong (Special Administrative Region)" & "香港特別行政區政府" header noise
+          const cleanedGovLine = line
+            .replace(/^(?:[^A-Za-z0-9\u4e00-\u9fff]*[A-Za-z]{1,2}\s+){0,3}(?:The\s+)?Government\s+of\s+the\s+Hong\s+Kong(?:\s+Special\s+Administrative\s+Region)?[,\s]*/i, '')
+            .replace(/^[^\u4e00-\u9fff]*[人]?香港特別行政區政府[,\s]*/g, '')
+            .trim();
+          if (!cleanedGovLine) {
+            continue;
+          }
+
+          // Chinese Company (skip if line is a title line like "联合创始人兼总裁")
+          const cnCoMatch = !titleCnKeyword.test(line) ? line.match(companyCnRegex) : null;
+          if (cnCoMatch && !result.chineseCompany && !addressRegex.test(line)) {
+            result.chineseCompany = cnCoMatch[1];
+            lineUsed = true;
+          }
+
+          // Chinese Name + Post on SAME line (e.g. "陈大文 联合创始人兼总裁")
+          if (titleCnKeyword.test(line) && !cnCoMatch) {
+            const cnParts = line.replace(/[A-Za-z0-9.,&'\-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+            let postPart = cnParts.join(' ');
+            if (cnParts.length >= 2 && cnParts[0].length >= 2 && cnParts[0].length <= 4 && !titleCnKeyword.test(cnParts[0])) {
+              if (!result.chineseName) result.chineseName = cnParts[0];
+              postPart = cnParts.slice(1).join(' ');
+            }
+            const cnOnly = postPart.replace(/\s+/g, '').trim();
+            if (cnOnly && cnOnly.length >= 2) {
+              if (!result.chinesePost) {
+                result.chinesePost = cnOnly;
+              } else if (!result.chinesePost.includes(cnOnly)) {
+                result.chinesePost = `${result.chinesePost} | ${cnOnly}`;
+              }
+              prevWasCnPost = true;
+              lineUsed = true;
+            }
+          } else if (deptCnRegex.test(line) && !cnCoMatch && !addressRegex.test(line)) {
+            const cnDept = line.replace(/[A-Za-z0-9.,&'\s-]+/g, '').trim();
+            if (cnDept && cnDept.length >= 2) {
+              if (result.chinesePost && !result.chinesePost.includes(cnDept)) {
+                result.chinesePost = `${result.chinesePost} | ${cnDept}`;
+              } else if (!result.chinesePost && prevWasCnPost) {
+                result.chinesePost = cnDept;
+              }
+              lineUsed = true;
+            }
+          } else if (!deptCnRegex.test(line)) {
+            prevWasCnPost = false;
+          }
+
+          // English Company (skip address lines like "Company Headquarters, No. 100...")
+          if (companyEngRegex.test(line) && !result.company && !addressRegex.test(line)) {
+            const engCo = line
+              .replace(/[\u4e00-\u9fff]+/g, '')
+              .replace(/^[^A-Za-z0-9]+/, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            if (engCo && engCo.length >= 3) {
+              result.company = engCo;
+              lineUsed = true;
+            }
+          }
+
+          // English Name + Post on SAME line (e.g. "Alex Co-founder & President")
+          if (titleEngRegex.test(line)) {
+            const engLineClean = line
+              .replace(/[\u4e00-\u9fff]+/g, '')
+              .replace(/^[^A-Za-z]+/, '')
+              .replace(/\s+/g, ' ')
+              .trim();
+            const titleMatch = engLineClean.match(titleEngRegex);
+            let engPost = engLineClean;
+            if (titleMatch && titleMatch.index > 0) {
+              const prefix = engLineClean.slice(0, titleMatch.index).replace(credSuffixRegex, '').replace(/[^A-Za-z.\s'-]/g, ' ').trim();
+              const pWords = prefix.split(/\s+/).filter(Boolean);
+              if (prefix.length >= 2 && pWords.length <= 4 && !nonPersonEngRegex.test(prefix)) {
+                const matchesEmail = emailTokens.some((tok) => prefix.toLowerCase().includes(tok));
+                nameCandidates.push({ text: prefix, score: matchesEmail ? 15 : 6 });
+                engPost = engLineClean.slice(titleMatch.index).trim();
+              }
+            }
+            if (engPost && engPost.length >= 2) {
+              if (!result.post) {
+                result.post = engPost;
+              } else if (!result.post.includes(engPost)) {
+                result.post = `${result.post} | ${engPost}`;
+              }
+              prevWasPost = true;
+            }
+            lineUsed = true;
+          } else if (deptRegex.test(line) && !companyEngRegex.test(line) && !addressRegex.test(line)) {
+            const deptClean = line.replace(/[\u4e00-\u9fff]+/g, '').trim();
+            if (deptClean) {
+              if (result.post && !result.post.includes(deptClean)) {
+                result.post = `${result.post} | ${deptClean}`;
+              } else if (!result.post && prevWasPost) {
+                result.post = deptClean;
+              }
+            }
+            lineUsed = true;
+          } else if (!deptRegex.test(line)) {
+            prevWasPost = false;
+          }
+
+          // Address (separate English vs Chinese)
+          const isAddrLine = addressRegex.test(cleanedGovLine) || (
+            prevWasAddress &&
+            !lineUsed &&
+            !companyEngRegex.test(cleanedGovLine) &&
+            !titleEngRegex.test(cleanedGovLine) &&
+            !titleCnKeyword.test(cleanedGovLine) &&
+            /hong\s*kong|wanchai|wan\s*chai|kowloon|new\s*territories|tseung\s*kwan\s*o|central|plaza|road|street|harbour|tower|headquarters|shanghai|beijing|shenzhen|china|district/i.test(cleanedGovLine)
+          );
+
+          if (isAddrLine) {
+            let addrClean = cleanOcrLine(cleanedGovLine)
+              .replace(/^(?:address|addr|add|地址)\s*[:：.\-]?\s*/i, '')
+              .replace(/^(?:[A-Za-z“"‘'()\[\].,@©®•▪|*~_-]{1,4}\s+)+(?=(?:Administration|Immigration|Suite|Suit|Room|Rm|Flat|Unit|Floor|Level|Tower|Central|Plaza|No\.\s*\d|\d+\s+[A-Za-z]|G\/F|M\/F|香港|九龍|新界|上海|北京|深圳))/i, '')
+              .replace(/^T\s+(?=(?:Queen|King|Des|Connaught|Harbour|Gloucester|Hennessy|Nathan|Canton|Pedder))/i, '1 ')
+              .replace(/\bSu[il]t\s+(\d+)/gi, 'Suite $1')
+              .replace(/(?:圖文(?:傳真)?|傳真|電話|直線|图文|传真|电话|直线)+$/g, '')
+              .trim();
+            // Only strip company if it's NOT part of "Headquarters"
+            if (result.company && !/headquarters/i.test(addrClean)) {
+              addrClean = addrClean.replace(new RegExp(result.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '').trim();
+            }
+            if (result.chineseCompany) {
+              addrClean = addrClean.replace(result.chineseCompany, '').trim();
+            }
+            const cjkCount = (addrClean.match(/[\u4e00-\u9fff]/g) || []).length;
+            const latCount = (addrClean.match(/[A-Za-z]/g) || []).length;
+            if (cjkCount >= 4 && latCount < 4) {
+              addressCnParts.push(addrClean);
+            } else if (cjkCount >= 4 && latCount >= 4) {
+              const cnPart = addrClean.replace(/[A-Za-z0-9,./\s-]+$/g, '').trim();
+              const enPart = addrClean.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+              if (cnPart) addressCnParts.push(cnPart);
+              if (enPart) addressEnParts.push(enPart);
+            } else if (addrClean.length >= 3) {
+              addressEnParts.push(addrClean);
+            }
+            prevWasAddress = true;
+            lineUsed = true;
+          } else {
+            prevWasAddress = false;
+          }
+
+          // Standalone Chinese Name on non-company/non-address lines
+          if (!cnCoMatch && !isAddrLine && !titleCnKeyword.test(line) && !deptCnRegex.test(line)) {
+            const cnClean = line.replace(/[A-Za-z0-9.,@©®•▪|*~_\s-]+/g, '').trim();
+            const cnMatch = cnClean.match(cjkNameRegex);
+            if (!result.chineseName && cnMatch && cnClean.length <= 6) {
+              result.chineseName = cnMatch[0];
+            }
+          }
+
+          if (lineUsed) continue;
+
+          // English Name candidate (now also allows 1-word name if it matches the email local-part!)
+          const engOnly = line
+            .replace(/[\u4e00-\u9fff]+/g, '')
+            .replace(credSuffixRegex, ' ')
+            .replace(/[^A-Za-z.\s'-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+          if (engOnly && !nonPersonEngRegex.test(engOnly) && !titleEngRegex.test(engOnly) && !deptRegex.test(engOnly)) {
+            const words = engOnly.split(/\s+/).filter((w) => w.length >= 1);
+            const hasVowelsInWords = words.every((w) => w.replace(/[^A-Za-z]/g, '').length <= 2 || /[aeiouyAEIOUY]/.test(w));
+            const notAllLower = engOnly !== engOnly.toLowerCase();
+            const lower = engOnly.toLowerCase();
+            const matchesEmail = emailTokens.some((tok) => lower.includes(tok));
+            const validWordCount = (words.length >= 2 && words.length <= 6) || (words.length === 1 && matchesEmail && engOnly.length >= 3);
+            if (notAllLower && hasVowelsInWords && engOnly.length >= 3 && engOnly.length <= 45 && validWordCount) {
+              const isAllCaps = engOnly === engOnly.toUpperCase();
+              const score = (matchesEmail ? 10 : 0) + (!isAllCaps ? 3 : 2);
+              nameCandidates.push({ text: engOnly, score });
+            }
+          }
+        }
+
+        if (!result.name && nameCandidates.length > 0) {
+          nameCandidates.sort((a, b) => b.score - a.score);
+          result.name = formatEnglishNameClean(nameCandidates[0].text);
+        }
+
+        if (addressEnParts.length) {
+          result.address = formatEnglishAddressClean(addressEnParts.join(', ').replace(/,\s*,/g, ','));
+        }
+        if (addressCnParts.length) {
+          result.chineseAddress = addressCnParts.join(' ');
+        }
+        if (extraNotes.length) {
+          result.notes = extraNotes.join(' · ');
+        }
+
+        // Email-domain Company fallback
+        if (!result.company && result.email) {
+          const domainPart = result.email.split('@')[1] || '';
+          const domainStem = domainPart.split('.')[0].toLowerCase();
+          const genericDomains = ['gmail', 'yahoo', 'hotmail', 'outlook', 'icloud', 'live', 'me', 'qq', '163', '126', 'proton'];
+          if (domainStem.length >= 3 && !genericDomains.includes(domainStem)) {
+            const matchedLine = remainingLines.find((l) => l.toLowerCase().includes(domainStem) && !addressRegex.test(l));
+            if (matchedLine) {
+              const cleanedCo = matchedLine.replace(/[\u4e00-\u9fff]+/g, '').replace(/[^A-Za-z0-9&.'\s-]/g, '').trim();
+              if (cleanedCo) result.company = cleanedCo;
+            } else {
+              const govMap = {
+                immd: 'HK Immigration Department',
+                ha: 'Hospital Authority (HA)',
+                police: 'HK Police Force',
+                customs: 'HK Customs',
+                bd: 'Buildings Department',
+                landsd: 'Lands Department',
+                fehd: 'FEHD',
+                lcsd: 'LCSD',
+                weimob: 'Weimob'
+              };
+              result.company = govMap[domainStem] || (domainStem.charAt(0).toUpperCase() + domainStem.slice(1));
+            }
+          }
+        }
+
+        // Smart Shorten & Title-Case Company
+        const smartToggle = el('toggle-smart-company');
+        if (smartToggle && smartToggle.checked) {
+          const smart = detectSmartCompany(result.company, result.chineseCompany);
+          if (smart) {
+            if (result.company || !result.chineseCompany) result.company = smart.shortEn;
+            if (result.chineseCompany) result.chineseCompany = smart.shortCn;
+          } else if (result.company) {
+            result.company = shortenCompanyText(result.company);
+          }
+        }
+
+        return result;
+      }
+
+      // vCard 3.0 Generator
+      function escapeVCard(val) {
+        return String(val || '')
+          .replace(/\\/g, '\\\\')
+          .replace(/\n/g, '\\n')
+          .replace(/;/g, '\\;')
+          .replace(/,/g, '\\,');
+      }
+
+      function contactToVCard(contact) {
+        const displayName = buildCompositeName(contact, contact.cats);
+        const lines = [
+          'BEGIN:VCARD',
+          'VERSION:3.0',
+          `FN;CHARSET=UTF-8:${escapeVCard(displayName)}`,
+          `N;CHARSET=UTF-8:;${escapeVCard(displayName)};;;`
+        ];
+
+        const orgValue = [contact.company, contact.chineseCompany].filter(Boolean).join(' / ');
+        if (orgValue) {
+          lines.push(`ORG;CHARSET=UTF-8:${escapeVCard(orgValue)}`);
+        }
+
+        const titleValue = [contact.post, contact.chinesePost].filter(Boolean).join(' / ');
+        if (titleValue) {
+          lines.push(`TITLE;CHARSET=UTF-8:${escapeVCard(titleValue)}`);
+        }
+
+        const formatExportPhone = (num) => {
+          const s = String(num || '').trim();
+          const digits = s.replace(/\D/g, '');
+          if (digits.startsWith('852') && digits.length === 11) {
+            const local = digits.slice(3);
+            return `${local.slice(0, 4)} ${local.slice(4)}`;
+          }
+          return s.replace(/^\(?\+?852\)?[\s.-]*/, '').trim() || s;
+        };
+
+        let itemIdx = 1;
+        if (contact.phone) {
+          lines.push(`TEL;TYPE=CELL:${formatExportPhone(contact.phone)}`);
+        }
+        if (contact.officePhone) {
+          lines.push(`item${itemIdx}.TEL:${formatExportPhone(contact.officePhone)}`);
+          lines.push(`item${itemIdx}.X-ABLabel:Direct`);
+          itemIdx++;
+        }
+        if (contact.workPhone) {
+          lines.push(`TEL;TYPE=WORK:${formatExportPhone(contact.workPhone)}`);
+        }
+        if (contact.fax) {
+          lines.push(`item${itemIdx}.TEL:${formatExportPhone(contact.fax)}`);
+          lines.push(`item${itemIdx}.X-ABLabel:Fax`);
+          itemIdx++;
+        }
+        if (contact.email) {
+          lines.push(`EMAIL;TYPE=INTERNET,WORK:${contact.email}`);
+        }
+        if (contact.website) {
+          lines.push(`URL:${contact.website}`);
+        }
+        if (contact.address) {
+          lines.push(`ADR;TYPE=WORK;CHARSET=UTF-8:;;${escapeVCard(contact.address)};;;;`);
+        }
+        if (contact.chineseAddress) {
+          lines.push(`ADR;TYPE=WORK;CHARSET=UTF-8:;;${escapeVCard(contact.chineseAddress)};;;;`);
+        }
+
+        const noteParts = [];
+        if (contact.metWhere) noteParts.push(`Met: ${contact.metWhere}`);
+        if (contact.notes) noteParts.push(contact.notes);
+        if (noteParts.length) {
+          lines.push(`NOTE:${escapeVCard(noteParts.join('\n'))}`);
+        }
+
+        lines.push('END:VCARD');
+        return lines.join('\r\n');
+      }
+
+      function downloadFile(content, filename, mimeType) {
+        const blob = new Blob([content], { type: mimeType });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }
+
+      async function exportVCardToDevice(vcfContent, filename, titleLabel, useShareSheet = false) {
+        const guideEl = el('vcf-open-guide');
+        if (useShareSheet) {
+          try {
+            if (navigator.share && typeof File !== 'undefined') {
+              const file = new File([vcfContent], filename, { type: 'text/vcard' });
+              if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                  files: [file],
+                  title: titleLabel || 'Contact Card'
+                });
+                showToast('Shared .vcf!');
+                return;
+              }
+            }
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        downloadFile(vcfContent, filename, 'text/vcard;charset=utf-8');
+        if (guideEl) guideEl.classList.remove('hidden');
+        showToast('Downloaded .vcf — tap Safari ↓ icon > Downloads to open in Contacts.');
+      }
+
+      function renderQueue() {
+        const listEl = el('queue-list');
+        el('queue-count').textContent = savedContacts.length;
+        el('top-count').textContent = savedContacts.length;
+        el('btn-export-batch').disabled = savedContacts.length === 0;
+
+        if (savedContacts.length === 0) {
+          listEl.innerHTML = '<div class="text-center py-6 text-xs text-slate-400">No contacts in batch list yet. Scan or fill a card and tap "Save to Batch List".</div>';
+          return;
+        }
+
+        listEl.innerHTML = savedContacts
+          .map((c) => {
+            const title = buildCompositeName(c, c.cats);
+            const sub = [c.metWhere ? `Met: ${c.metWhere}` : '', c.phone || c.officePhone].filter(Boolean).join(' · ') || 'No phone/email';
+            return `
+              <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-white transition flex items-start justify-between gap-2" data-id="${c.id}">
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-semibold text-slate-900 break-words">${escapeHtml(title)}</div>
+                  <div class="text-[11px] text-slate-500 mt-0.5 truncate">${escapeHtml(sub)}</div>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" class="btn-load-contact p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition" title="Edit in form" data-id="${c.id}">
+                    <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" class="btn-single-vcf p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition" title="Export .vcf" data-id="${c.id}">
+                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button type="button" class="btn-delete-contact p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Remove" data-id="${c.id}">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function stopCamera() {
+        if (liveDetectTimer) {
+          clearInterval(liveDetectTimer);
+          liveDetectTimer = null;
+        }
+        if (mediaStream) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          mediaStream = null;
+        }
+        el('camera-video').srcObject = null;
+      }
+
+      function getLiveGuideCropRect(video) {
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        const rect = video.getBoundingClientRect();
+        const guideEl = el('live-guide-box');
+        if (!vw || !vh || !rect.width || !rect.height || !guideEl) {
+          return { sx: 0, sy: 0, sw: vw, sh: vh };
+        }
+        const gRect = guideEl.getBoundingClientRect();
+        // Account for object-cover scaling
+        const scale = Math.max(rect.width / vw, rect.height / vh);
+        const dispW = vw * scale;
+        const dispH = vh * scale;
+        const offX = (dispW - rect.width) / 2;
+        const offY = (dispH - rect.height) / 2;
+
+        const gx = (gRect.left - rect.left + offX) / scale;
+        const gy = (gRect.top - rect.top + offY) / scale;
+        const gw = gRect.width / scale;
+        const gh = gRect.height / scale;
+
+        // Add tiny 3% safety margin around guide box
+        const padX = gw * 0.03;
+        const padY = gh * 0.04;
+        const sx = Math.max(0, Math.round(gx - padX));
+        const sy = Math.max(0, Math.round(gy - padY));
+        const sw = Math.min(vw - sx, Math.round(gw + padX * 2));
+        const sh = Math.min(vh - sy, Math.round(gh + padY * 2));
+        return { sx, sy, sw, sh };
+      }
+
+      function loadSourceImageFromDataUrl(dataUrl) {
+        const img = new Image();
+        img.onload = () => {
+          sourceImage = img;
+          el('upload-empty-state').classList.add('hidden');
+          el('live-camera-state').classList.add('hidden');
+          el('upload-preview-state').classList.remove('hidden');
+          autoDetectCardBox(sourceImage);
+          drawCropper();
+          generateCroppedScanDataUrl();
+        };
+        img.src = dataUrl;
+      }
+
+      function initCropperEvents() {
+        const canvas = el('crop-canvas');
+
+        const getNormPos = (e) => {
+          const rect = canvas.getBoundingClientRect();
+          return {
+            nx: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
+            ny: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height))
+          };
+        };
+
+        canvas.addEventListener('pointerdown', (e) => {
+          if (!sourceImage) return;
+          canvas.setPointerCapture(e.pointerId);
+          const { nx, ny } = getNormPos(e);
+          const tol = 0.06;
+
+          const corners = [
+            { key: 'tl', x: cropBox.x, y: cropBox.y },
+            { key: 'tr', x: cropBox.x + cropBox.w, y: cropBox.y },
+            { key: 'bl', x: cropBox.x, y: cropBox.y + cropBox.h },
+            { key: 'br', x: cropBox.x + cropBox.w, y: cropBox.y + cropBox.h }
+          ];
+
+          activeDrag = null;
+          for (const c of corners) {
+            if (Math.hypot(nx - c.x, ny - c.y) < tol) {
+              activeDrag = c.key;
+              break;
+            }
+          }
+          if (!activeDrag && nx >= cropBox.x && nx <= cropBox.x + cropBox.w && ny >= cropBox.y && ny <= cropBox.y + cropBox.h) {
+            activeDrag = 'move';
+          }
+          dragStart = { mx: nx, my: ny, box: { ...cropBox } };
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+          if (!activeDrag || !sourceImage) return;
+          const { nx, ny } = getNormPos(e);
+          const dx = nx - dragStart.mx;
+          const dy = ny - dragStart.my;
+          const b = dragStart.box;
+          const minSize = 0.1;
+
+          if (activeDrag === 'move') {
+            cropBox.x = Math.min(1 - b.w, Math.max(0, b.x + dx));
+            cropBox.y = Math.min(1 - b.h, Math.max(0, b.y + dy));
+          } else if (activeDrag === 'tl') {
+            const newX = Math.min(b.x + b.w - minSize, Math.max(0, b.x + dx));
+            const newY = Math.min(b.y + b.h - minSize, Math.max(0, b.y + dy));
+            cropBox.w = b.x + b.w - newX;
+            cropBox.h = b.y + b.h - newY;
+            cropBox.x = newX;
+            cropBox.y = newY;
+          } else if (activeDrag === 'tr') {
+            const newR = Math.max(b.x + minSize, Math.min(1, b.x + b.w + dx));
+            const newY = Math.min(b.y + b.h - minSize, Math.max(0, b.y + dy));
+            cropBox.w = newR - b.x;
+            cropBox.h = b.y + b.h - newY;
+            cropBox.y = newY;
+          } else if (activeDrag === 'bl') {
+            const newX = Math.min(b.x + b.w - minSize, Math.max(0, b.x + dx));
+            const newB = Math.max(b.y + minSize, Math.min(1, b.y + b.h + dy));
+            cropBox.w = b.x + b.w - newX;
+            cropBox.x = newX;
+            cropBox.h = newB - b.y;
+          } else if (activeDrag === 'br') {
+            const newR = Math.max(b.x + minSize, Math.min(1, b.x + b.w + dx));
+            const newB = Math.max(b.y + minSize, Math.min(1, b.y + b.h + dy));
+            cropBox.w = newR - b.x;
+            cropBox.h = newB - b.y;
+          }
+          drawCropper();
+        });
+
+        const endDrag = () => {
+          if (activeDrag) {
+            activeDrag = null;
+            generateCroppedScanDataUrl();
+          }
+        };
+
+        canvas.addEventListener('pointerup', endDrag);
+        canvas.addEventListener('pointercancel', endDrag);
+      }
+
+      function initEvents() {
+        initCropperEvents();
+
+        // Side 1 / Side 2 switcher
+        el('scan-side-1').addEventListener('click', () => {
+          scanSide = 1;
+          el('scan-side-1').classList.add('tab-active');
+          el('scan-side-1').classList.remove('text-blue-800');
+          el('scan-side-2').classList.remove('tab-active');
+          el('scan-side-2').classList.add('text-blue-800');
+          el('side-mode-hint').innerHTML = '<strong>Side 1:</strong> Scans and fills contact fields. Switch to <strong>Side 2 (Merge)</strong> for two-sided English/Chinese cards.';
+        });
+
+        el('scan-side-2').addEventListener('click', () => {
+          scanSide = 2;
+          el('scan-side-2').classList.add('tab-active');
+          el('scan-side-2').classList.remove('text-blue-800');
+          el('scan-side-1').classList.remove('tab-active');
+          el('scan-side-1').classList.add('text-blue-800');
+          el('side-mode-hint').innerHTML = '<strong>Side 2 (Merge):</strong> Merges Chinese/English fields from the second photo into your current contact without erasing Side 1.';
+        });
+
+        // Tabs
+        el('tab-photo').addEventListener('click', () => {
+          el('tab-photo').classList.add('tab-active');
+          el('tab-photo').classList.remove('text-slate-600');
+          el('tab-paste').classList.remove('tab-active');
+          el('tab-paste').classList.add('text-slate-600');
+          el('panel-photo').classList.remove('hidden');
+          el('panel-paste').classList.add('hidden');
+        });
+
+        el('tab-paste').addEventListener('click', () => {
+          el('tab-paste').classList.add('tab-active');
+          el('tab-paste').classList.remove('text-slate-600');
+          el('tab-photo').classList.remove('tab-active');
+          el('tab-photo').classList.add('text-slate-600');
+          el('panel-paste').classList.remove('hidden');
+          el('panel-photo').classList.add('hidden');
+        });
+
+        // Live Camera Scanner
+        el('btn-live-camera').addEventListener('click', async () => {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('Live camera unavailable here — opening native camera.');
+            el('file-input-camera').click();
+            return;
+          }
+          try {
+            stopCamera();
+            mediaStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+              audio: false
+            });
+            const video = el('camera-video');
+            video.srcObject = mediaStream;
+            el('upload-empty-state').classList.add('hidden');
+            el('upload-preview-state').classList.add('hidden');
+            el('live-camera-state').classList.remove('hidden');
+            await video.play();
+
+            // Lightweight live card presence indicator inside guide frame
+            const probe = document.createElement('canvas');
+            probe.width = 80;
+            probe.height = 46;
+            const pCtx = probe.getContext('2d');
+            liveDetectTimer = setInterval(() => {
+              if (!video.videoWidth || !mediaStream) return;
+              const { sx, sy, sw, sh } = getLiveGuideCropRect(video);
+              if (sw < 20 || sh < 20) return;
+              pCtx.drawImage(video, sx, sy, sw, sh, 0, 0, 80, 46);
+              const d = pCtx.getImageData(0, 0, 80, 46).data;
+              let bright = 0;
+              for (let i = 0; i < d.length; i += 4) {
+                const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                if (l > 140) bright++;
+              }
+              const ratio = bright / (80 * 46);
+              const box = el('live-guide-box');
+              const lbl = el('live-guide-label');
+              if (ratio > 0.48) {
+                box.classList.remove('border-blue-400');
+                box.classList.add('border-emerald-400');
+                lbl.textContent = 'Card ready — tap Snap & Auto-Trim';
+              } else {
+                box.classList.remove('border-emerald-400');
+                box.classList.add('border-blue-400');
+                lbl.textContent = 'Align card inside frame';
+              }
+            }, 350);
+          } catch (err) {
+            showToast('Camera access blocked — using Take Photo instead.');
+            el('file-input-camera').click();
+          }
+        });
+
+        el('btn-cancel-camera').addEventListener('click', () => {
+          stopCamera();
+          el('live-camera-state').classList.add('hidden');
+          el('upload-empty-state').classList.remove('hidden');
+        });
+
+        el('btn-snap-camera').addEventListener('click', () => {
+          const video = el('camera-video');
+          if (!video.videoWidth) return;
+          const { sx, sy, sw, sh } = getLiveGuideCropRect(video);
+          const c = document.createElement('canvas');
+          c.width = sw;
+          c.height = sh;
+          c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+          const dataUrl = c.toDataURL('image/png');
+          stopCamera();
+          loadSourceImageFromDataUrl(dataUrl);
+          showToast('Snapped & trimmed to card frame!');
+        });
+
+        // File upload triggers
+        el('btn-take-photo').addEventListener('click', () => el('file-input-camera').click());
+        el('btn-choose-file').addEventListener('click', () => el('file-input-gallery').click());
+
+        const handleFileSelect = (file) => {
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (ev) => loadSourceImageFromDataUrl(ev.target.result);
+          reader.readAsDataURL(file);
+        };
+
+        el('file-input-camera').addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
+        el('file-input-gallery').addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
+
+        el('btn-auto-crop').addEventListener('click', () => {
+          if (!sourceImage) return;
+          autoDetectCardBox(sourceImage);
+          drawCropper();
+          generateCroppedScanDataUrl();
+          showToast('Auto-trimmed empty space around card.');
+        });
+
+        el('btn-rotate-img').addEventListener('click', rotateSourceImage90);
+        el('toggle-scan-enhance').addEventListener('change', generateCroppedScanDataUrl);
+        el('scan-strength').addEventListener('change', generateCroppedScanDataUrl);
+
+        el('btn-clear-image').addEventListener('click', () => {
+          sourceImage = null;
+          el('cropped-preview-thumb').src = '';
+          el('file-input-camera').value = '';
+          el('file-input-gallery').value = '';
+          el('upload-preview-state').classList.add('hidden');
+          el('upload-empty-state').classList.remove('hidden');
+          el('ocr-progress-wrap').classList.add('hidden');
+          el('raw-ocr-box').classList.add('hidden');
+        });
+
+        // Run OCR
+        el('btn-run-ocr').addEventListener('click', async () => {
+          if (!sourceImage) {
+            showToast('Please select a namecard image first.');
+            return;
+          }
+          if (typeof Tesseract === 'undefined') {
+            showToast('OCR library unavailable offline. Use Paste Text tab.');
+            return;
+          }
+
+          const croppedDataUrl = generateCroppedScanDataUrl();
+          const lang = el('ocr-lang').value;
+          const wrap = el('ocr-progress-wrap');
+          const bar = el('ocr-progress-bar');
+          const statusText = el('ocr-status-text');
+          const pctText = el('ocr-percent-text');
+
+          wrap.classList.remove('hidden');
+          bar.style.width = '5%';
+          statusText.textContent = 'Loading language model...';
+          pctText.textContent = '5%';
+          el('btn-run-ocr').disabled = true;
+
+          try {
+            const result = await Tesseract.recognize(croppedDataUrl, lang, {
+              preserve_interword_spaces: '1',
+              logger: (m) => {
+                if (m.status) statusText.textContent = m.status;
+                if (typeof m.progress === 'number') {
+                  const pct = Math.max(5, Math.round(m.progress * 100));
+                  bar.style.width = pct + '%';
+                  pctText.textContent = pct + '%';
+                }
+              }
+            });
+
+            const text = result?.data?.text || '';
+            el('raw-text-input').value = text;
+            el('ocr-raw-preview').value = text;
+            el('raw-ocr-box').classList.remove('hidden');
+            const parsed = parseNamecardText(text);
+            applyParsedData(parsed);
+          } catch (err) {
+            showToast('Could not read image. Try Paste Text or edit manually.');
+          } finally {
+            el('btn-run-ocr').disabled = false;
+          }
+        });
+
+        el('btn-reparse-ocr').addEventListener('click', () => {
+          const text = el('ocr-raw-preview').value.trim();
+          if (!text) return;
+          applyParsedData(parseNamecardText(text));
+        });
+
+        // Paste Text
+        el('btn-clear-text').addEventListener('click', () => {
+          el('raw-text-input').value = '';
+        });
+
+        el('btn-parse-text').addEventListener('click', () => {
+          const text = el('raw-text-input').value.trim();
+          if (!text) {
+            showToast('Paste some namecard text first.');
+            return;
+          }
+          applyParsedData(parseNamecardText(text));
+        });
+
+        // Meeting Groups quick-tap & custom add/remove
+        el('met-groups-list').addEventListener('click', (e) => {
+          const pickBtn = e.target.closest('.btn-pick-group');
+          const delBtn = e.target.closest('.btn-del-group');
+
+          if (pickBtn) {
+            const grp = pickBtn.getAttribute('data-grp');
+            const parts = fields.metWhere.value
+              .split('·')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const idx = parts.indexOf(grp);
+            if (idx >= 0) {
+              parts.splice(idx, 1);
+            } else {
+              parts.push(grp);
+            }
+            fields.metWhere.value = parts.join(' · ');
+            renderMeetingGroups();
+            updateLivePreview();
+          } else if (delBtn) {
+            const idx = parseInt(delBtn.getAttribute('data-grp-idx'), 10);
+            if (!Number.isNaN(idx)) {
+              savedGroups.splice(idx, 1);
+              saveGroups();
+              renderMeetingGroups();
+              showToast('Removed group from quick list.');
+            }
+          }
+        });
+
+        const addCustomGroup = () => {
+          const val = el('f-new-group').value.trim();
+          if (!val) return;
+          if (!savedGroups.includes(val)) {
+            savedGroups.push(val);
+            saveGroups();
+          }
+          const parts = fields.metWhere.value
+            .split('·')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (!parts.includes(val)) parts.push(val);
+          fields.metWhere.value = parts.join(' · ');
+          el('f-new-group').value = '';
+          renderMeetingGroups();
+          updateLivePreview();
+          showToast(`Added "${val}" to your groups!`);
+        };
+
+        el('btn-add-group').addEventListener('click', addCustomGroup);
+        el('f-new-group').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            addCustomGroup();
+          }
+        });
+
+        fields.metWhere.addEventListener('input', () => {
+          renderMeetingGroups();
+          updateLivePreview();
+        });
+
+        // Live form updates + Smart Company suggestion
+        document.querySelectorAll('.field-input').forEach((input) => {
+          input.addEventListener('input', () => {
+            if (input === fields.company || input === fields.chineseCompany) {
+              updateSmartCompanyHint();
+            }
+            updateLivePreview();
+          });
+        });
+
+        el('btn-apply-smart-company').addEventListener('click', () => {
+          if (!pendingSmartSuggestion) return;
+          if (fields.company.value.trim() || !fields.chineseCompany.value.trim()) {
+            fields.company.value = pendingSmartSuggestion.shortEn;
+          }
+          if (fields.chineseCompany.value.trim()) {
+            fields.chineseCompany.value = pendingSmartSuggestion.shortCn;
+          }
+          updateSmartCompanyHint();
+          updateLivePreview();
+          showToast('Shortened company name!');
+        });
+
+        el('toggle-smart-company').addEventListener('change', () => {
+          if (el('toggle-smart-company').checked && pendingSmartSuggestion) {
+            el('btn-apply-smart-company').click();
+          }
+        });
+
+        document.querySelectorAll('.cat-check').forEach((chk) => {
+          chk.addEventListener('change', () => {
+            saveSelectedCategories();
+            updateLivePreview();
+          });
+        });
+
+        el('btn-reset-form').addEventListener('click', () => {
+          setFormData({});
+          showToast('Form cleared.');
+        });
+
+        // Copy formatted name
+        el('btn-copy-name').addEventListener('click', async () => {
+          const text = el('f-display-override').value;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(text);
+            } else {
+              const tmp = document.createElement('textarea');
+              tmp.value = text;
+              document.body.appendChild(tmp);
+              tmp.select();
+              document.execCommand('copy');
+              document.body.removeChild(tmp);
+            }
+            showToast('Copied formatted contact name!');
+          } catch (e) {
+            showToast('Could not copy automatically.');
+          }
+        });
+
+        // Sync Single Contact (.vcf) — direct download for Safari Contacts import
+        el('btn-sync-single').addEventListener('click', () => {
+          const data = getCurrentFormData();
+          if (!data.name && !data.chineseName && !data.company && !data.chineseCompany) {
+            showToast('Enter at least a name or company first.');
+            return;
+          }
+          const vcf = contactToVCard(data);
+          const safeName = (data.name || data.chineseName || data.company || 'contact').replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]+/g, '_');
+          exportVCardToDevice(vcf, `${safeName}.vcf`, data.name || data.chineseName || 'Contact', false);
+        });
+
+        // Share Single Contact (.vcf) via iPhone Share Sheet (WhatsApp / AirDrop)
+        el('btn-share-single').addEventListener('click', () => {
+          const data = getCurrentFormData();
+          if (!data.name && !data.chineseName && !data.company && !data.chineseCompany) {
+            showToast('Enter at least a name or company first.');
+            return;
+          }
+          const vcf = contactToVCard(data);
+          const safeName = (data.name || data.chineseName || data.company || 'contact').replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]+/g, '_');
+          exportVCardToDevice(vcf, `${safeName}.vcf`, data.name || data.chineseName || 'Contact', true);
+        });
+
+        // Add to Batch List
+        el('btn-add-queue').addEventListener('click', () => {
+          const data = getCurrentFormData();
+          if (!data.name && !data.chineseName && !data.company && !data.chineseCompany) {
+            showToast('Enter at least a name or company first.');
+            return;
+          }
+          savedContacts.unshift({ id: 'c-' + Date.now(), ...data });
+          saveQueue();
+          renderQueue();
+          showToast('Saved to batch list!');
+        });
+
+        // Queue Delegation
+        el('queue-list').addEventListener('click', (e) => {
+          const loadBtn = e.target.closest('.btn-load-contact');
+          const vcfBtn = e.target.closest('.btn-single-vcf');
+          const delBtn = e.target.closest('.btn-delete-contact');
+
+          if (loadBtn) {
+            const id = loadBtn.getAttribute('data-id');
+            const found = savedContacts.find((c) => c.id === id);
+            if (found) {
+              setFormData(found);
+              showToast('Loaded contact into editor.');
+            }
+          } else if (vcfBtn) {
+            const id = vcfBtn.getAttribute('data-id');
+            const found = savedContacts.find((c) => c.id === id);
+            if (found) {
+              const vcf = contactToVCard(found);
+              const safeName = (found.name || found.chineseName || 'contact').replace(/[^a-zA-Z0-9\u4e00-\u9fff_-]+/g, '_');
+              exportVCardToDevice(vcf, `${safeName}.vcf`, found.name || found.chineseName || 'Contact');
+            }
+          } else if (delBtn) {
+            const id = delBtn.getAttribute('data-id');
+            savedContacts = savedContacts.filter((c) => c.id !== id);
+            saveQueue();
+            renderQueue();
+            showToast('Removed from batch list.');
+          }
+        });
+
+        // Export All Batch
+        const exportAll = () => {
+          if (savedContacts.length === 0) {
+            showToast('Batch list is empty.');
+            return;
+          }
+          const combined = savedContacts.map((c) => contactToVCard(c)).join('\r\n');
+          exportVCardToDevice(combined, 'iphone_contacts_batch.vcf', `${savedContacts.length} Contacts`);
+        };
+
+        el('btn-export-batch').addEventListener('click', exportAll);
+        el('btn-export-all-top').addEventListener('click', exportAll);
+
+        // Export CSV
+        el('btn-export-csv').addEventListener('click', () => {
+          if (savedContacts.length === 0) {
+            showToast('Batch list is empty.');
+            return;
+          }
+          const headers = ['Display Name', 'English Name', 'Chinese Name', 'Company', 'Chinese Company', 'Post', 'Chinese Post', 'Where / Group Met', 'Mobile', 'Direct', 'Work / Main', 'Fax', 'Email', 'Website', 'Address', 'Notes'];
+          const rows = savedContacts.map((c) => [
+            buildCompositeName(c, c.cats),
+            c.name,
+            c.chineseName,
+            c.company,
+            c.chineseCompany,
+            c.post,
+            c.chinesePost,
+            c.metWhere,
+            c.phone,
+            c.officePhone,
+            c.workPhone,
+            c.fax,
+            c.email,
+            c.website,
+            c.address,
+            c.notes
+          ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+
+          const csv = '\uFEFF' + [headers.join(','), ...rows].join('\r\n');
+          downloadFile(csv, 'namecard_contacts.csv', 'text/csv;charset=utf-8');
+          showToast('Exported CSV backup.');
+        });
+
+        // Clear Queue
+        el('btn-clear-queue').addEventListener('click', () => {
+          if (savedContacts.length === 0) return;
+          savedContacts = [];
+          saveQueue();
+          renderQueue();
+          showToast('Cleared batch list.');
+        });
+
+        // Dismiss vCard Open Guide
+        el('btn-dismiss-vcf-guide').addEventListener('click', () => {
+          el('vcf-open-guide').classList.add('hidden');
+        });
+
+        // Help Modal
+        el('btn-help-modal').addEventListener('click', () => el('help-modal').classList.remove('hidden'));
+        el('btn-close-modal').addEventListener('click', () => el('help-modal').classList.add('hidden'));
+        el('btn-modal-done').addEventListener('click', () => el('help-modal').classList.add('hidden'));
+        el('help-modal').addEventListener('click', (e) => {
+          if (e.target === el('help-modal')) el('help-modal').classList.add('hidden');
+        });
+      }
+
+      // Initialize
+      loadSelectedCategories();
+      loadGroups();
+      loadQueue();
+      setFormData({});
+      renderQueue();
+      initEvents();
+      if (window.lucide) window.lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>
