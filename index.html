@@ -1175,7 +1175,7 @@
 
       // === Per-Pixel Separable Dilation Shadow Removal ===
       function removeShadowsPerPixel(gray, w, h, strength) {
-        const radius = 22;
+        const radius = 30;
         const tempMax = new Float32Array(w * h);
         const bgMax = new Float32Array(w * h);
 
@@ -1206,14 +1206,14 @@
           }
         }
 
-        // Natural Scan preserves smooth anti-aliased strokes for Tesseract LSTM!
-        const lowCut = strength === 'strong' ? 0.68 : strength === 'medium' ? 0.52 : 0.28;
-        const highCut = strength === 'strong' ? 0.82 : strength === 'medium' ? 0.84 : 0.91;
+        // Natural Scan removes hard phone shadows & metallic gradients while keeping strokes crisp for OCR
+        const lowCut = strength === 'strong' ? 0.66 : strength === 'medium' ? 0.50 : 0.34;
+        const highCut = strength === 'strong' ? 0.82 : strength === 'medium' ? 0.84 : 0.88;
         const span = Math.max(0.05, highCut - lowCut);
 
         const out = new Uint8ClampedArray(w * h);
         for (let i = 0; i < w * h; i++) {
-          const paper = Math.max(60, bgMax[i]);
+          const paper = Math.max(70, bgMax[i]);
           const ratio = gray[i] / paper;
           if (ratio >= highCut) {
             out[i] = 255;
@@ -1327,12 +1327,27 @@
           .trim();
       }
 
+      function cleanAddressNoise(str) {
+        return String(str || '')
+          .replace(/[|¦~•▪●©®™_^*]+/g, ' ')
+          // Remove solitary random punctuation or stray single lowercase letters wedged between spaces/commas
+          .replace(/(?:,\s*){2,}/g, ', ')
+          .replace(/(^|[\s,])[^A-Za-z0-9\u4e00-\u9fff\/&(),.-]+(?=[\s,]|$)/g, '$1')
+          .replace(/\s+([,.;:])/g, '$1')
+          .replace(/([a-zA-Z0-9])\s+(?=[a-zA-Z0-9]\s*,\s*\d)/g, '$1 ')
+          // Drop isolated single garbage letter tokens right after commas (e.g. "Road, x, Kowloon")
+          .replace(/,\s*[bcdfghjklmnpqrstvwxyz]\s*(?=,)/gi, '')
+          .replace(/^[,\s.-]+|[,\s.-]+$/g, '')
+          .replace(/\s{2,}/g, ' ')
+          .trim();
+      }
+
       function parseNamecardText(rawText) {
         const rawLines = rawText.split(/\r?\n/);
         const lines = [];
         for (const rl of rawLines) {
-          // Split on 2+ spaces, tabs, OR right before phone/wechat labels
-          const withBreaks = rl.replace(/\s+(?=(?:Direct|Dlrect|Main|Tel|Mobile|Fax|F[ae]x|WeChat|D:|T:|M:|F:|直線|總機|電話|手提|傳真|直线|总机|电话|手机|传真|微信)\b|[DFTM][:.\s]*\(?\+?\d{3,})/gi, '  ');
+          // Split on 2+ spaces, tabs, OR right before phone/email/wechat labels (including single-letter d:/m:/t:/f:/e:)
+          const withBreaks = rl.replace(/\s+(?=(?:Direct|Dlrect|Main|Tel|Mobile|HK\s*Mobile|PRC\s*Mobile|WhatsApp|Fax|F[ae]x|Facsimile|WeChat|Email|E-?mail|D:|T:|M:|F:|E:|直線|總機|電話|手提|傳真|電郵|直线|总机|电话|手机|传真|微信)\b|[DFTEM][:.\s]*\(?\+?\s*\d{3,}|[eE]\s*[:.]\s*[a-zA-Z0-9._%+-]+@)/gi, '  ');
           const cols = withBreaks.split(/\s{2,}|\t+/);
           for (const col of cols) {
             const cleaned = cleanOcrLine(col);
@@ -1360,22 +1375,32 @@
 
         const emailRegex = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/;
         const urlRegex = /(https?:\/\/[^\s]+|(?:www\.)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/i;
-        // Matches both 11-digit Mainland China numbers (e.g. (86)138 0013 8000) and 8-digit HK numbers (e.g. +852 9123 4567)
-        const phoneRegex = /(?:\(?\+?\d{2,4}\)?[\s.-]?)?(?:1[3-9]\d[\s.-]?\d{4}[\s.-]?\d{4}|\d{4}[\s.-]?\d{4})/g;
-        const wechatRegex = /(?:wechat|weixin|wx|微信)\s*[:：\s]+([a-zA-Z0-9_-]{4,28})/i;
+        // Handles "+ 852 9123 4567", "+86 138 0013 8000", "(86)138 0013 8000", and 8-digit HK numbers
+        const phoneRegex = /(?:\(?\+?\s*\d{2,4}\)?[\s.-]?)?(?:1[3-9]\d[\s.-]?\d{4}[\s.-]?\d{4}|\d{4}[\s.-]?\d{4})/g;
+        const wechatRegex = /(?:wechat|weixin|wx|微信)\s*[:：.\s]+(\+?\s*[\d\s-]{7,18}|[a-zA-Z0-9_-]{4,28})/i;
         const cjkNameRegex = /[\u4e00-\u9fff]{2,4}/;
 
-        const titleEngRegex = /\b(ceo|cto|cfo|coo|cio|cmo|svp|avp|vp|senior\s*vice\s*president|vice\s*president|executive\s*director|managing\s*director|associate\s*director|account\s*director|director|assistant\s*general\s*manager|general\s*manager|senior\s*manager|relationship\s*manager|manager|head|lead|co-?founder|founder|managing\s*partner|partner|consultant|engineer|architect|specialist|executive|group\s*president|president|vice\s*chairman|chairman|officer|counsel|solicitor|barrister|doctor|dr\.|professor|prof\.|associate|analyst|secretary)\b/i;
-        const titleCnKeyword = /(執行董事|常務董事|董事總經理|行政總裁|副總裁|高級副總裁|助理副總裁|總經理|副總經理|總監|高級經理|客戶經理|經理|董事|主席|副主席|秘書長|秘書|總裁|合夥人|顧問|工程師|主任|醫生|教授|聯合創辦人|創辦人|理事|委員|校董|校長|院長|會計師|律師|联合创始人|创始人|执行董事|常务董事|董事总经理|行政总裁|副总裁|高级副总裁|助理副总裁|总经理|副总经理|总监|高级经理|客户经理|经理|董事长|副董事长|秘书长|秘书|总裁|合伙人|顾问|工程师|医生|委员|校长|院长|会计师|律师)/;
-        const companyEngRegex = /\b(ltd|limited|inc|corp|corporation|llc|holdings|group|bank|banking|studio|labs|clinic|partners|associates|company|co\.|solutions|technologies|tech|authority|department|bureau|immigration|hospital|university|school|association|federation|committee|foundation|properties|property|airways|wheelock|colliers|cbre|jll|savills|knight\s*frank|cushman|mckinsey|accenture|deloitte|kpmg|pwc|weimob)\b/i;
-        const companyCnRegex = /([\u4e00-\u9fff]{2,}(?:有限公司|集團|集团|銀行|银行|公司|醫院|医院|診所|诊所|中心|工作室|管理局|大學|大学|學院|学院|協會|协会|聯會|联会|委員會|委员会|基金會|基金会|地產|地产|航空|科技|控股|事務處|事务处|處|署|局))/;
-        const addressRegex = /\b(suite|suit|su[il]te|room|rm|no\.\s*\d+|level\s*\d+|lvl\s*\d+|floor|fl|flat|unit|tower|headquarters|plaza|centre|center|building|bldg|road|rd|street|st|avenue|ave|district|central|kowloon|hong\s*kong|wan\s*chai|wanchai|tsim\s*sha\s*tsui|causeway\s*bay|admiralty|quarry\s*bay|sheung\s*wan|tseung\s*kwan\s*o|new\s*territories|shanghai|beijing|shenzhen|guangzhou|hangzhou|china|harbour|pedder|gloucester|hennessy|connaught|nathan|canton|des\s*voeux|pacific\s*place|ifc|science\s*park|\d+\/f)\b|室|樓|楼|座|大廈|大厦|行政大樓|行政大楼|總部|总部|廣場|广场|道|街|路|號|号|區|区|市|省|將軍澳|香港|九龍|新界|上海|北京|深圳|廣州|广州/i;
-        const nonPersonEngRegex = /\b(limited|ltd|inc|corp|corporation|bank|banking|group|holdings|properties|property|wheelock|weimob|stock\s*code|real\s*estate|commercial|wealth\s*management|global\s*markets|insurance|representative|reg\.?\s*no|hkma|hong\s*kong|kowloon|wanchai|wan\s*chai|central|shanghai|beijing|shenzhen|china|district|plaza|building|headquarters|level|road|street|floor|suite|tel|fax|direct|main|mobile|wechat|email|e-mail|www|http|combi)\b/i;
+        // Honorifics & post-nominal awards to screen out of Name fields
+        const engHonorificPrefixRegex = /^\s*(?:Dr\.?|Prof\.?|Mr\.?|Mrs\.?|Ms\.?|Miss|Ir\.?|Sr\.?|Hon\.?)\s+/i;
+        const credSuffixRegex = /\b(?:mh|jp|sbs|bbs|gbs|gbm|obe|mbe|cbe|bem|iso|sc|qc|kc|cfa|cpa|cesga|cfp|frics|mrics|fcca|aca|llb|llm|mba|phd|edd|dba|fhkie|fhkia|fhkis|fhkicpa)\b/gi;
+        const cnHonorificRegex = /(榮譽勳章|荣誉勋章|大紫荊勳章|大紫荆勋章|金紫荊星章|金紫荆星章|銀紫荊星章|银紫荆星章|銅紫荊星章|铜紫荆星章|太平紳士|太平绅士|勳銜|勋衔|博士|教授|先生|女士|小姐|太太|議員|议员|院士)/g;
+
+        const titleEngRegex = /\b(ceo|cto|cfo|coo|cio|cmo|svp|avp|vp|senior\s*vice\s*president|vice\s*president|executive\s*director|managing\s*director|associate\s*director|account\s*director|director|assistant\s*general\s*manager|general\s*manager|senior\s*manager|relationship\s*manager|manager|head|lead|co-?founder|founder|senior\s*partner|managing\s*partner|partner|consultant|engineer|architect|specialist|executive|group\s*president|president|vice\s*chairman|chairman|officer|counsel|solicitor|barrister|associate|analyst|secretary)\b/i;
+        const titleCnKeyword = /(資深合夥人|執行董事|常務董事|董事總經理|行政總裁|副總裁|高級副總裁|助理副總裁|總經理|副總經理|總監|高級經理|客戶經理|經理|董事|主席|副主席|秘書長|秘書|總裁|合夥人|顧問|工程師|主任|醫生|聯合創辦人|創辦人|校長|院長|會計師|律師|资深合伙人|联合创始人|创始人|执行董事|常务董事|董事总经理|行政总裁|副总裁|高级副总裁|助理副总裁|总经理|副总经理|总监|高级经理|客户经理|经理|董事长|副董事长|秘书长|秘书|总裁|合伙人|顾问|工程师|医生|校长|院长|会计师|律师)/;
+        const companyEngRegex = /\b(ltd|limited|inc|corp|corporation|llc|llp|holdings|group|international|bank|banking|studio|labs|clinic|associates|solicitors|company|co\.|solutions|technologies|tech|authority|department|bureau|immigration|hospital|university|school|association|federation|committee|foundation|properties|property|airways|global|asia|pacific|capital|ventures|wheelock|colliers|cbre|jll|savills|knight\s*frank|cushman|mckinsey|accenture|deloitte|kpmg|pwc|weimob)\b/i;
+        const companyCnRegex = /([\u4e00-\u9fff()（）]{2,}(?:有限公司|律師事務所|會計師事務所|建築師事務所|事務所|集團|集团|國際|国际|銀行|银行|公司|醫院|医院|診所|诊所|中心|工作室|管理局|大學|大学|學院|学院|基金會|基金会|地產|地产|航空|科技|控股|事務處|事务处|處|署|局))/;
+        const addressRegex = /\b(units?|suite|suit|su[il]te|room|rm|no\.\s*\d+|level\s*\d+|lvl\s*\d+|floor|fl|flat|tower|headquarters|plaza|centre|center|building|bldg|road|rd|street|st|avenue|ave|district|central|kowloon|hong\s*kong|wan\s*chai|wanchai|kwun\s*tong|hoi\s*bun|mody|tsim\s*sha\s*tsui(?:\s*east)?|causeway\s*bay|admiralty|quarry\s*bay|sheung\s*wan|tseung\s*kwan\s*o|new\s*territories|shanghai|beijing|shenzhen|guangzhou|hangzhou|china|harbour|pedder|gloucester|hennessy|connaught|nathan|canton|des\s*voeux|pacific\s*place|ifc|science\s*park|\d+\/f)\b|室|樓|楼|座|大廈|大厦|行政大樓|行政大楼|總部|总部|廣場|广场|道|街|路|號|号|區|区|市|省|辦公室|办公室|將軍澳|尖沙咀|觀塘|观塘|香港|九龍|九龙|新界|上海|北京|深圳|廣州|广州/i;
+        const nonPersonEngRegex = /\b(limited|ltd|inc|corp|corporation|llp|bank|banking|group|international|holdings|properties|property|stock\s*code|real\s*estate|commercial|wealth\s*management|global\s*markets|insurance|representative|reg\.?\s*no|hkma|hong\s*kong|kowloon|wanchai|wan\s*chai|kwun\s*tong|central|shanghai|beijing|shenzhen|china|district|plaza|building|headquarters|level|road|street|floor|suite|unit|tel|fax|facsimile|direct|main|mobile|whatsapp|wechat|email|e-mail|www|http|combi|address)\b/i;
+
+        // Community service / public appointment detection
+        const communityOrgCnRegex = /(委員會|委员会|協會|协会|聯會|联会|聯合會|联合会|總會|总会|商會|商会|公會|公会|基金|評審局|评审局|大學|大学|學院|学院|保護陣綫|保护阵线|聯盟|联盟|婦聯|妇联|婦協|妇协|青年會|青年会|學校|学校|中學|中学|小學|小学|管理局|醫院|医院|總裁協會|总裁协会)/;
+        const communityRoleCnRegex = /(會長|会长|名譽會長|名誉会长|榮譽會長|荣誉会长|榮譽主席|荣誉主席|名譽主席|名誉主席|主席|副主席|常務會董|常务会董|會董|会董|理事|委員|委员|成員|成员|校董|院士|榮譽博士|荣誉博士|榮譽教授|荣誉教授|榮譽院士|荣誉院士|傑出華人|杰出华人|顧問|顾问)/;
 
         const remainingLines = [];
         const addressEnParts = [];
         const addressCnParts = [];
         const extraNotes = [];
+        const communityLinesCn = [];
         let hasExplicitDirect = false;
 
         // Pass 1: Extract Email, Website, WeChat, Phone, Direct, Main, Fax — and KEEP leftover text
@@ -1387,7 +1412,7 @@
             continue;
           }
 
-          // Fix OCR spaces inside email addresses (e.g. "alex.t.chan@example.com")
+          // Fix OCR spaces inside email addresses & strip leading "e :" / "Email."
           rest = rest
             .replace(/([a-zA-Z0-9._%+-])\.\s+([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g, '$1.$2')
             .replace(/\s*@\s*/g, '@');
@@ -1400,7 +1425,7 @@
 
           const wxMatch = rest.match(wechatRegex);
           if (wxMatch) {
-            const wxId = wxMatch[1].trim();
+            const wxId = wxMatch[1].replace(/\s+/g, ' ').trim();
             if (wxId && !extraNotes.some((n) => n.includes(wxId))) {
               extraNotes.push(`WeChat: ${wxId}`);
             }
@@ -1421,11 +1446,11 @@
               const rawCleaned = p.replace(/\s+/g, ' ').trim();
               const digitsOnly = rawCleaned.replace(/\D/g, '');
               if (digitsOnly.length >= 8) {
-                const isMobile = /mobile|mob\b|\bm[:.\s]|cell|hp|handphone|手提|手機|手机|流動|移动/i.test(rest);
-                const isFax = /fax|f[ae]x|facsimile|\bf\b|傳真|传真|(?:^|\s)f[:.\s-]*(?=\(?\+?\d)/i.test(rest);
-                const isDirect = /d[il]rect|\bd\b|直線|直线|(?:^|\s)d[:.\s-]*(?=\(?\+?\d)/i.test(rest);
+                const isMobile = /mobile|mob\b|whatsapp|\bm[:.\s]|cell|hp|handphone|手提|手機|手机|流動|移动/i.test(rest);
+                const isFax = /fax|f[ae]x|facsimile|\bf\b|傳真|传真|(?:^|\s)f[:.\s-]*(?=\(?\+?\s*\d)/i.test(rest);
+                const isDirect = /d[il]rect|\bd\b|直線|直线|(?:^|\s)d[:.\s-]*(?=\(?\+?\s*\d)/i.test(rest);
                 const isMain = /main|general|switchboard|總機|总机/i.test(rest);
-                const isTel = /tel|office|\bt\b|電話|电话|(?:^|\s)t[:.\s-]*(?=\(?\+?\d)/i.test(rest);
+                const isTel = /tel|office|\bt\b|電話|电话|(?:^|\s)t[:.\s-]*(?=\(?\+?\s*\d)/i.test(rest);
 
                 // Detect Mainland China 11-digit mobile (+86 1xx xxxx xxxx)
                 let cleaned = rawCleaned;
@@ -1453,6 +1478,8 @@
 
                 if (isFax) {
                   if (!result.fax) result.fax = cleaned;
+                } else if (isCnMobile && result.phone && !extraNotes.some((n) => n.includes(cleaned))) {
+                  extraNotes.push(`PRC Mobile: ${cleaned}`);
                 } else if (isMobile || isCnMobile) {
                   if (!result.phone) result.phone = cleaned;
                 } else if (isDirect) {
@@ -1485,8 +1512,9 @@
           }
 
           rest = rest
-            .replace(/\b(d[il]rect|main|general|mobile|mob|cell|tel|office|fax|wechat|weixin|e-?mail|web|website)\b/gi, ' ')
-            .replace(/(直線|總機|手提|手機|電話|傳真|郵件|電郵|網址|直线|总机|手机|电话|传真|邮箱|电邮|微信|网址)/g, ' ')
+            .replace(/\b(d[il]rect\s*line|d[il]rect|main|general|hk\s*mobile|prc\s*mobile|mobile|whatsapp|mob|cell|tel|office|facsimile|fax|wechat|weixin|e-?mail|web|website)\b/gi, ' ')
+            .replace(/(^|\s)[detmf]\s*[:.]\s*/gi, ' ')
+            .replace(/(直線|總機|香港手提|中國手提|手提|手機|電話|傳真|郵件|電郵|網址|直线|总机|手机|电话|传真|邮箱|电邮|微信|网址)/g, ' ')
             .replace(/[\/:：|]+/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
@@ -1495,6 +1523,17 @@
             remainingLines.push(cleanOcrLine(rest));
           }
         }
+
+        // Pre-scan: Detect if this card has a big bunch of community service / public appointments
+        let communityLineCount = 0;
+        for (const line of remainingLines) {
+          const hasOrg = communityOrgCnRegex.test(line);
+          const hasRole = communityRoleCnRegex.test(line);
+          if ((hasOrg && hasRole) || (hasOrg && /[\u4e00-\u9fff]{4,}/.test(line) && !addressRegex.test(line))) {
+            communityLineCount++;
+          }
+        }
+        const isCommunityHeavyCard = communityLineCount >= 3;
 
         const emailTokens = result.email
           ? result.email.split('@')[0].toLowerCase().split(/[._-]+/).filter((t) => t.length >= 3)
@@ -1506,11 +1545,10 @@
         const deptRegex = /\b(facility\s*management|facilities\s*management|property\s*management|project\s*management|asset\s*management|wealth\s*management|risk\s*management|commercial\s*real\s*estate|commercial\s*banking|corporate\s*banking|investment\s*banking|private\s*banking|retail\s*banking|global\s*markets|capital\s*markets|real\s*estate|human\s*resources|corporate\s*communications|business\s*development|customer\s*service|information\s*technology|supply\s*chain|management|operations|administration|engineering|marketing|finance|accounting|treasury|audit|legal|compliance|procurement|logistics|leasing|planning|strategy|advisory|research|hospitality|services|department|division|section|unit|team|cluster)\b/i;
         const deptCnRegex = /(設施管理|物業管理|項目管理|資產管理|財富管理|風險管理|企業銀行|商業銀行|投資銀行|私人銀行|零售銀行|環球市場|資本市場|人力資源|市場推廣|業務發展|企業傳訊|客戶服務|資訊科技|供應鏈|營運|行政|工程|財務|會計|審計|法律|合規|採購|物流|租務|策劃|服務|管理|设施管理|物业管理|项目管理|资产管理|财富管理|风险管理|企业银行|商业银行|投资银行|私人银行|零售银行|环球市场|资本市场|人力资源|市场推广|业务发展|企业传讯|客户服务|信息科技|资讯科技|供应链|运营|财务|会计|审计|合规|采购|租赁|策划|服务|[\u4e00-\u9fff]{2,}(?:部|處|处|科|組|组))/;
         const regNoiseRegex = /\b(reg\.?\s*no\.?|hkma|insurance\s*technical\s*representative|licensed|licence|license)\b/i;
-        const credSuffixRegex = /\b(cfa|cpa|cesga|cfp|frics|mrics|fcca|aca|llb|llm|mba|phd|jp|bbs|sbs|gbs|mh)\b/gi;
         let prevWasPost = false;
         let prevWasCnPost = false;
 
-        // Pass 2: Extract Company, Post, English/Chinese Address, and Names (including same-line Name + Post!)
+        // Pass 2: Extract Company, Post, English/Chinese Address, Community Service (Chinese), and Names
         for (const line of remainingLines) {
           let lineUsed = false;
 
@@ -1520,25 +1558,45 @@
             continue;
           }
 
-          // Strip "The Government of the Hong Kong (Special Administrative Region)" & "香港特別行政區政府" header noise
+          // Strip government header noise
           const cleanedGovLine = line
             .replace(/^(?:[^A-Za-z0-9\u4e00-\u9fff]*[A-Za-z]{1,2}\s+){0,3}(?:The\s+)?Government\s+of\s+the\s+Hong\s+Kong(?:\s+Special\s+Administrative\s+Region)?[,\s]*/i, '')
             .replace(/^[^\u4e00-\u9fff]*[人]?香港特別行政區政府[,\s]*/g, '')
             .trim();
-          if (!cleanedGovLine) {
+          if (!cleanedGovLine) continue;
+
+          // On community-heavy cards, collect Chinese-only community service rows into Notes instead of Company/Post
+          if (
+            isCommunityHeavyCard &&
+            (communityOrgCnRegex.test(line) || communityRoleCnRegex.test(line)) &&
+            !addressRegex.test(line) &&
+            !cnHonorificRegex.test(line)
+          ) {
+            const cnText = line
+              .replace(/[A-Za-z0-9.,&'()\-\/]+/g, ' ')
+              .replace(/\s{2,}/g, ' ')
+              .trim();
+            if (cnText.length >= 4 && !communityLinesCn.includes(cnText)) {
+              communityLinesCn.push(cnText);
+            }
             continue;
           }
 
-          // Chinese Company (skip if line is a title line like "联合创始人兼总裁")
+          // Chinese Company (skip if line is a title line)
           const cnCoMatch = !titleCnKeyword.test(line) ? line.match(companyCnRegex) : null;
           if (cnCoMatch && !result.chineseCompany && !addressRegex.test(line)) {
             result.chineseCompany = cnCoMatch[1];
             lineUsed = true;
           }
 
-          // Chinese Name + Post on SAME line (e.g. "陈大文 联合创始人兼总裁")
+          // Chinese Name + Post on SAME line
           if (titleCnKeyword.test(line) && !cnCoMatch) {
-            const cnParts = line.replace(/[A-Za-z0-9.,&'\-]+/g, ' ').trim().split(/\s+/).filter(Boolean);
+            const cnParts = line
+              .replace(cnHonorificRegex, ' ')
+              .replace(/[A-Za-z0-9.,&'\-]+/g, ' ')
+              .trim()
+              .split(/\s+/)
+              .filter(Boolean);
             let postPart = cnParts.join(' ');
             if (cnParts.length >= 2 && cnParts[0].length >= 2 && cnParts[0].length <= 4 && !titleCnKeyword.test(cnParts[0])) {
               if (!result.chineseName) result.chineseName = cnParts[0];
@@ -1568,8 +1626,9 @@
             prevWasCnPost = false;
           }
 
-          // English Company (skip address lines like "Company Headquarters, No. 100...")
-          if (companyEngRegex.test(line) && !result.company && !addressRegex.test(line)) {
+          // English Company (keywords OR "Name & Name" firm header)
+          const looksLikeFirmHeader = /\s&\s/.test(line) && !titleEngRegex.test(line) && !addressRegex.test(line) && line.split(/\s+/).length <= 6;
+          if ((companyEngRegex.test(line) || looksLikeFirmHeader) && !titleEngRegex.test(line) && !result.company && !addressRegex.test(line)) {
             const engCo = line
               .replace(/[\u4e00-\u9fff]+/g, '')
               .replace(/^[^A-Za-z0-9]+/, '')
@@ -1581,8 +1640,8 @@
             }
           }
 
-          // English Name + Post on SAME line (e.g. "Alex Co-founder & President")
-          if (titleEngRegex.test(line)) {
+          // English Name + Post on SAME line (strictly never treat a Company line as Post!)
+          if (titleEngRegex.test(line) && !companyEngRegex.test(line)) {
             const engLineClean = line
               .replace(/[\u4e00-\u9fff]+/g, '')
               .replace(/^[^A-Za-z]+/, '')
@@ -1591,7 +1650,12 @@
             const titleMatch = engLineClean.match(titleEngRegex);
             let engPost = engLineClean;
             if (titleMatch && titleMatch.index > 0) {
-              const prefix = engLineClean.slice(0, titleMatch.index).replace(credSuffixRegex, '').replace(/[^A-Za-z.\s'-]/g, ' ').trim();
+              const prefix = engLineClean
+                .slice(0, titleMatch.index)
+                .replace(engHonorificPrefixRegex, '')
+                .replace(credSuffixRegex, '')
+                .replace(/[^A-Za-z.\s'-]/g, ' ')
+                .trim();
               const pWords = prefix.split(/\s+/).filter(Boolean);
               if (prefix.length >= 2 && pWords.length <= 4 && !nonPersonEngRegex.test(prefix)) {
                 const matchesEmail = emailTokens.some((tok) => prefix.toLowerCase().includes(tok));
@@ -1622,25 +1686,24 @@
             prevWasPost = false;
           }
 
-          // Address (separate English vs Chinese)
+          // Address (separate English vs Chinese, clean random OCR artifacts)
           const isAddrLine = addressRegex.test(cleanedGovLine) || (
             prevWasAddress &&
             !lineUsed &&
             !companyEngRegex.test(cleanedGovLine) &&
             !titleEngRegex.test(cleanedGovLine) &&
             !titleCnKeyword.test(cleanedGovLine) &&
-            /hong\s*kong|wanchai|wan\s*chai|kowloon|new\s*territories|tseung\s*kwan\s*o|central|plaza|road|street|harbour|tower|headquarters|shanghai|beijing|shenzhen|china|district/i.test(cleanedGovLine)
+            /hong\s*kong|wanchai|wan\s*chai|kwun\s*tong|kowloon|new\s*territories|tseung\s*kwan\s*o|central|plaza|road|street|harbour|tower|headquarters|shanghai|beijing|shenzhen|china|district/i.test(cleanedGovLine)
           );
 
           if (isAddrLine) {
             let addrClean = cleanOcrLine(cleanedGovLine)
               .replace(/^(?:address|addr|add|地址)\s*[:：.\-]?\s*/i, '')
-              .replace(/^(?:[A-Za-z“"‘'()\[\].,@©®•▪|*~_-]{1,4}\s+)+(?=(?:Administration|Immigration|Suite|Suit|Room|Rm|Flat|Unit|Floor|Level|Tower|Central|Plaza|No\.\s*\d|\d+\s+[A-Za-z]|G\/F|M\/F|香港|九龍|新界|上海|北京|深圳))/i, '')
+              .replace(/^(?:[A-Za-z“"‘'()\[\].,@©®•▪|*~_-]{1,4}\s+)+(?=(?:Administration|Immigration|Units?|Suite|Suit|Room|Rm|Flat|Unit|Floor|Level|Tower|Central|Plaza|No\.\s*\d|\d+\s*[A-Za-z/]|G\/F|M\/F|香港|九龍|九龙|新界|上海|北京|深圳))/i, '')
               .replace(/^T\s+(?=(?:Queen|King|Des|Connaught|Harbour|Gloucester|Hennessy|Nathan|Canton|Pedder))/i, '1 ')
               .replace(/\bSu[il]t\s+(\d+)/gi, 'Suite $1')
               .replace(/(?:圖文(?:傳真)?|傳真|電話|直線|图文|传真|电话|直线)+$/g, '')
               .trim();
-            // Only strip company if it's NOT part of "Headquarters"
             if (result.company && !/headquarters/i.test(addrClean)) {
               addrClean = addrClean.replace(new RegExp(result.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '').trim();
             }
@@ -1653,11 +1716,12 @@
               addressCnParts.push(addrClean);
             } else if (cjkCount >= 4 && latCount >= 4) {
               const cnPart = addrClean.replace(/[A-Za-z0-9,./\s-]+$/g, '').trim();
-              const enPart = addrClean.replace(/[\u4e00-\u9fff]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+              const enPart = cleanAddressNoise(addrClean.replace(/[\u4e00-\u9fff]+/g, ' '));
               if (cnPart) addressCnParts.push(cnPart);
               if (enPart) addressEnParts.push(enPart);
             } else if (addrClean.length >= 3) {
-              addressEnParts.push(addrClean);
+              const cleanedEn = cleanAddressNoise(addrClean);
+              if (cleanedEn) addressEnParts.push(cleanedEn);
             }
             prevWasAddress = true;
             lineUsed = true;
@@ -1665,26 +1729,30 @@
             prevWasAddress = false;
           }
 
-          // Standalone Chinese Name on non-company/non-address lines
+          // Standalone Chinese Name (screen out honorifics like 博士, 榮譽勳章, 太平紳士!)
           if (!cnCoMatch && !isAddrLine && !titleCnKeyword.test(line) && !deptCnRegex.test(line)) {
-            const cnClean = line.replace(/[A-Za-z0-9.,@©®•▪|*~_\s-]+/g, '').trim();
+            const cnClean = line
+              .replace(cnHonorificRegex, '')
+              .replace(/[A-Za-z0-9.,@©®•▪|*~_\s-]+/g, '')
+              .trim();
             const cnMatch = cnClean.match(cjkNameRegex);
-            if (!result.chineseName && cnMatch && cnClean.length <= 6) {
+            if (!result.chineseName && cnMatch && cnClean.length >= 2 && cnClean.length <= 4) {
               result.chineseName = cnMatch[0];
             }
           }
 
           if (lineUsed) continue;
 
-          // English Name candidate (now also allows 1-word name if it matches the email local-part!)
+          // English Name candidate (strip Dr./Prof./MH/JP/SBS/BBS/GBS honorifics first!)
           const engOnly = line
             .replace(/[\u4e00-\u9fff]+/g, '')
+            .replace(engHonorificPrefixRegex, '')
             .replace(credSuffixRegex, ' ')
             .replace(/[^A-Za-z.\s'-]/g, ' ')
             .replace(/\s+/g, ' ')
             .trim();
 
-          if (engOnly && !nonPersonEngRegex.test(engOnly) && !titleEngRegex.test(engOnly) && !deptRegex.test(engOnly)) {
+          if (engOnly && !nonPersonEngRegex.test(engOnly) && !titleEngRegex.test(engOnly) && !deptRegex.test(engOnly) && !companyEngRegex.test(engOnly) && !/&/.test(line)) {
             const words = engOnly.split(/\s+/).filter((w) => w.length >= 1);
             const hasVowelsInWords = words.every((w) => w.replace(/[^A-Za-z]/g, '').length <= 2 || /[aeiouyAEIOUY]/.test(w));
             const notAllLower = engOnly !== engOnly.toLowerCase();
@@ -1705,11 +1773,27 @@
         }
 
         if (addressEnParts.length) {
-          result.address = formatEnglishAddressClean(addressEnParts.join(', ').replace(/,\s*,/g, ','));
+          result.address = formatEnglishAddressClean(cleanAddressNoise(addressEnParts.join(', ')));
         }
         if (addressCnParts.length) {
           result.chineseAddress = addressCnParts.join(' ');
         }
+
+        // If a card has many community service appointments, pick the TOP 2 (Chinese only) for Notes
+        if (isCommunityHeavyCard && communityLinesCn.length > 0) {
+          const rankScore = (txt) => {
+            if (/會長|会长|主席/.test(txt)) return 5;
+            if (/常務會董|常务会董|院士|成員|成员/.test(txt)) return 4;
+            if (/榮譽博士|荣誉博士|榮譽教授|荣誉教授/.test(txt)) return 3;
+            if (/委員|委员|理事|校董/.test(txt)) return 2;
+            return 1;
+          };
+          const top2 = [...communityLinesCn]
+            .sort((a, b) => rankScore(b) - rankScore(a))
+            .slice(0, 2);
+          extraNotes.push(`公職/社區: ${top2.join('; ')}`);
+        }
+
         if (extraNotes.length) {
           result.notes = extraNotes.join(' · ');
         }
@@ -1720,7 +1804,7 @@
           const domainStem = domainPart.split('.')[0].toLowerCase();
           const genericDomains = ['gmail', 'yahoo', 'hotmail', 'outlook', 'icloud', 'live', 'me', 'qq', '163', '126', 'proton'];
           if (domainStem.length >= 3 && !genericDomains.includes(domainStem)) {
-            const matchedLine = remainingLines.find((l) => l.toLowerCase().includes(domainStem) && !addressRegex.test(l));
+            const matchedLine = remainingLines.find((l) => l.toLowerCase().includes(domainStem) && !addressRegex.test(l) && !titleEngRegex.test(l));
             if (matchedLine) {
               const cleanedCo = matchedLine.replace(/[\u4e00-\u9fff]+/g, '').replace(/[^A-Za-z0-9&.'\s-]/g, '').trim();
               if (cleanedCo) result.company = cleanedCo;
